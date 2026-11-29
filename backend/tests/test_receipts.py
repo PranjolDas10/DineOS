@@ -241,6 +241,9 @@ async def test_confirm_writes_prices_and_eval_label(
         supplier,
     )
     assert price["observed_at"].startswith("2026-10-20")
+    # ...and the delivered quantity went into stock, in the same transaction.
+    stock = (await client.get("/v1/stock", headers=headers)).json()
+    assert [(s["ingredient_id"], s["on_hand"]) for s in stock] == [(onion, "22680")]
 
     # Model output vs confirmed truth, ready for the eval harness.
     async with SessionLocal() as session, session.begin():

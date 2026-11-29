@@ -1,9 +1,10 @@
 """Owner review of a parsed receipt: the human-in-the-loop step between the model and the books.
 
-Confirming does three things in one transaction, under the receipt's ETag:
+Confirming does four things in one transaction, under the receipt's ETag:
 1. Saves the owner's corrected values on the receipt and its lines.
 2. Appends an ingredient price for every line mapped to an ingredient.
-3. Stores the model's output next to the confirmed truth as an eval label.
+3. Adds the delivered quantity to stock (a `receipt` movement per mapped line).
+4. Stores the model's output next to the confirmed truth as an eval label.
 """
 
 import json
@@ -95,6 +96,7 @@ async def confirm(
         else datetime.now(UTC)
     )
     moved: list[tuple[UUID, Decimal]] = []  # ingredients whose current price changed
+    delivered: list[dict[str, Any]] = []
     for decision in body.lines:
         line = lines[decision.line_id]
         line.ingredient_id = decision.ingredient_id
@@ -109,10 +111,22 @@ async def confirm(
                 pack_price_cents=decision.line_total_cents,
                 observed_at=observed_at,
             )
+            # Stock moves when the owner confirms, not at the receipt's date: a shelf count
+            # taken between delivery and now would otherwise hide (or double) the delivery.
+            delivered.append(
+                {
+                    "ingredient_id": decision.ingredient_id,
+                    "kind": "receipt",
+                    "delta": decision.base_qty,
+                    "occurred_at": datetime.now(UTC),
+                    "ref_id": line.id,
+                }
+            )
             if replaced:
                 change = (decision.line_total_cents / decision.base_qty - replaced) * 100 / replaced
                 if abs(change) >= PRICE_ALERT_PCT:
                     moved.append((decision.ingredient_id, change))
+    await inventory.record_movements(session, delivered)
     if moved:
         labels = await inventory.ingredient_labels(session)
         for ingredient_id, change in moved:

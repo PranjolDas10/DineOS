@@ -1,14 +1,20 @@
 """Public interface of the inventory module. Other modules import only this file."""
 
-from datetime import datetime
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select, text
 from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.inventory.models import Ingredient, IngredientPrice
+from app import jobs
+from app.alerts import service as alerts
+from app.api import Problem
+from app.inventory.models import Ingredient, IngredientPrice, StockMovement
 
 
 async def latest_unit_costs(
@@ -71,3 +77,211 @@ async def record_price(
         return None
     replaced: Decimal = Decimal(current.pack_price_cents) / current.pack_qty
     return replaced
+
+
+# --- Stock ---------------------------------------------------------------------------------
+# On hand is computed, never stored: the latest count at or before the moment is the anchor,
+# plus every other movement after it. A count is the physical truth, so a movement from before
+# it that syncs late (an offline phone) is already inside it and is not added twice. The scan
+# per ingredient is bounded by its last count, through stock_movements_ingredient_idx.
+_LEVELS = """
+SELECT i.id, i.name, i.base_unit, i.par_level, i.reorder_point, c.occurred_at AS counted_at,
+    CASE WHEN c.occurred_at IS NULL AND NOT EXISTS (
+        SELECT 1 FROM stock_movements m WHERE m.ingredient_id = i.id AND m.occurred_at <= :at
+    ) THEN NULL
+    ELSE coalesce(c.counted_qty, 0) + coalesce((
+        SELECT sum(m.delta) FROM stock_movements m
+        WHERE m.ingredient_id = i.id AND m.kind <> 'count_adjust' AND m.occurred_at <= :at
+            AND (c.occurred_at IS NULL OR m.occurred_at > c.occurred_at)
+    ), 0) END AS on_hand
+FROM ingredients i
+LEFT JOIN LATERAL (
+    SELECT counted_qty, occurred_at FROM stock_movements
+    WHERE ingredient_id = i.id AND kind = 'count_adjust' AND occurred_at <= :at
+    ORDER BY occurred_at DESC, id DESC LIMIT 1
+) c ON true
+"""
+
+
+def stock_status(on_hand: Decimal | None, reorder_point: Decimal | None) -> str:
+    """untracked (never counted or moved) / out / low (below the reorder point) / ok."""
+    if on_hand is None:
+        return "untracked"
+    if on_hand <= 0:
+        return "out"
+    if reorder_point is not None and on_hand < reorder_point:
+        return "low"
+    return "ok"
+
+
+async def stock_levels(
+    session: AsyncSession,
+    ingredient_ids: Sequence[UUID] | None = None,
+    at: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """On hand per ingredient at a moment (default now), with par, reorder point and status."""
+    sql = _LEVELS
+    params: dict[str, Any] = {"at": at or datetime.now(UTC)}
+    if ingredient_ids is not None:
+        sql += " WHERE i.id = ANY(:ids)"
+        params["ids"] = list(ingredient_ids)
+    rows = await session.execute(text(sql + " ORDER BY i.name"), params)
+    return [
+        {
+            "ingredient_id": r.id,
+            "name": r.name,
+            "base_unit": r.base_unit,
+            "on_hand": r.on_hand,
+            "par_level": r.par_level,
+            "reorder_point": r.reorder_point,
+            "status": stock_status(r.on_hand, r.reorder_point),
+            "counted_at": r.counted_at,
+        }
+        for r in rows
+    ]
+
+
+async def _insert_movements(
+    session: AsyncSession, rows: list[dict[str, Any]]
+) -> list[StockMovement]:
+    """Insert, skipping ids that already exist (a retried sync), and return every row asked
+    for, as stored. Queues a low-stock check for the ingredients involved."""
+    if not rows:
+        return []
+    ids = [r["id"] for r in rows]
+    # One multi-row VALUES needs the same keys in every row.
+    optional = {"counted_qty": None, "ref_id": None, "note": None}
+    rows = [{**optional, **r} for r in rows]
+    await session.execute(
+        pg_insert(StockMovement).values(rows).on_conflict_do_nothing(index_elements=["id"])
+    )
+    stmt = select(StockMovement).where(StockMovement.id.in_(ids))
+    stored = {m.id: m for m in await session.scalars(stmt)}
+    if len(stored) != len(set(ids)):
+        raise Problem(409, "A movement id is already in use.")  # by another tenant (RLS)
+    moved = sorted({str(m.ingredient_id) for m in stored.values()})
+    await jobs.enqueue(session, "check_stock", {"ingredient_ids": moved})
+    return [stored[i] for i in ids]
+
+
+async def record_movements(
+    session: AsyncSession, movements: Sequence[Mapping[str, Any]]
+) -> list[StockMovement]:
+    """Append movements (receipt, waste, transfer). Idempotent by id: an id the server already
+    has is returned as stored, not added again. Without an id, the server makes one."""
+    fresh = iter(await _new_ids(session, sum(1 for m in movements if not m.get("id"))))
+    rows = [{**m, "id": m.get("id") or next(fresh)} for m in movements]
+    return await _insert_movements(session, rows)
+
+
+async def record_counts(
+    session: AsyncSession, counts: Sequence[Mapping[str, Any]]
+) -> list[StockMovement]:
+    """A count says "there are N on the shelf at time T". It is stored with the correction it
+    made: N minus what the server had on hand at T. A count already stored (same id) keeps the
+    delta computed the first time, so a retry gets the same answer."""
+    ids = [c["id"] for c in counts]
+    known = set(await session.scalars(select(StockMovement.id).where(StockMovement.id.in_(ids))))
+    rows = []
+    for c in counts:
+        if c["id"] in known:
+            continue
+        level = await stock_levels(session, [c["ingredient_id"]], at=c["counted_at"])
+        if not level:
+            raise Problem(422, "Unknown ingredient.")
+        rows.append(
+            {
+                "id": c["id"],
+                "ingredient_id": c["ingredient_id"],
+                "kind": "count_adjust",
+                "counted_qty": c["counted_qty"],
+                "delta": c["counted_qty"] - (level[0]["on_hand"] or 0),
+                "occurred_at": c["counted_at"],
+                "note": c.get("note"),
+            }
+        )
+    await _insert_movements(session, rows)
+    stmt = select(StockMovement).where(StockMovement.id.in_(ids))
+    stored = {m.id: m for m in await session.scalars(stmt)}
+    if len(stored) != len(set(ids)):
+        raise Problem(409, "A movement id is already in use.")
+    return [stored[i] for i in ids]
+
+
+async def set_sale_usage(
+    session: AsyncSession, order_id: UUID, occurred_at: datetime, usage: Mapping[UUID, Decimal]
+) -> None:
+    """Make the order's sale_usage movements add up to `usage` (quantities used, positive).
+    Posts only the difference from what is already posted, so it converges: a retry posts
+    nothing, an edited order posts the change, a cancelled order (empty usage) gives it all
+    back. The caller holds the order's lock, so two versions never interleave."""
+    stmt = (
+        select(StockMovement.ingredient_id, func.sum(StockMovement.delta))
+        .where(StockMovement.ref_id == order_id, StockMovement.kind == "sale_usage")
+        .group_by(StockMovement.ingredient_id)
+    )
+    posted: dict[UUID, Decimal] = {i: d for i, d in await session.execute(stmt)}
+    changes = {
+        ingredient_id: change
+        for ingredient_id in sorted(posted.keys() | usage.keys())
+        if (change := -usage.get(ingredient_id, Decimal(0)) - posted.get(ingredient_id, Decimal(0)))
+    }
+    ids = await _new_ids(session, len(changes))
+    rows = [
+        {
+            "id": movement_id,
+            "ingredient_id": ingredient_id,
+            "kind": "sale_usage",
+            "delta": change,
+            "occurred_at": occurred_at,
+            "ref_id": order_id,
+        }
+        for movement_id, (ingredient_id, change) in zip(ids, changes.items(), strict=True)
+    ]
+    await _insert_movements(session, rows)
+
+
+async def _new_ids(session: AsyncSession, n: int) -> list[UUID]:
+    """UUIDv7 ids from Postgres (Python 3.13 has no uuid7), in one round trip."""
+    if not n:
+        return []
+    return list(
+        await session.scalars(text("SELECT uuidv7() FROM generate_series(1, :n)"), {"n": n})
+    )
+
+
+@jobs.job("check_stock")
+async def check_stock(session: AsyncSession, payload: dict[str, Any]) -> None:
+    """Alert once when an ingredient drops below its reorder point. The stock_alerts row is
+    the claim: inserting it succeeds once per crossing (also across workers), and it is
+    removed when stock is back at or above the reorder point, which re-arms the alert."""
+    ids = [UUID(i) for i in payload["ingredient_ids"]]
+    for level in await stock_levels(session, ids):
+        on_hand, reorder = level["on_hand"], level["reorder_point"]
+        if on_hand is None or reorder is None or on_hand >= reorder:
+            await session.execute(
+                text("DELETE FROM stock_alerts WHERE ingredient_id = :i"),
+                {"i": level["ingredient_id"]},
+            )
+            continue
+        claimed = await session.scalar(
+            text(
+                "INSERT INTO stock_alerts (ingredient_id) VALUES (:i)"
+                " ON CONFLICT DO NOTHING RETURNING ingredient_id"
+            ),
+            {"i": level["ingredient_id"]},
+        )
+        if claimed:
+            unit, par = level["base_unit"], level["par_level"]
+            await alerts.notify(
+                session,
+                "low_stock",
+                f"{level['name']} {'out' if on_hand <= 0 else 'low'} · reorder",
+                f"{_qty(on_hand)} {unit} on hand, reorder point {_qty(reorder)} {unit}"
+                + (f", par {_qty(par)} {unit}." if par is not None else "."),
+            )
+
+
+def _qty(q: Decimal) -> str:
+    """12000.000 -> 12000, 2.50 -> 2.5"""
+    return f"{q.normalize():f}"

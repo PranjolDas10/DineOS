@@ -19,6 +19,8 @@ class Ingredient(Versioned):
     name: Mapped[str]
     base_unit: Mapped[BaseUnit] = mapped_column(base_unit_type)
     default_supplier_id: Mapped[UUID | None]
+    par_level: Mapped[Decimal | None]
+    reorder_point: Mapped[Decimal | None]
 
 
 class IngredientPrice(Entity):
@@ -28,4 +30,18 @@ class IngredientPrice(Entity):
     pack_qty: Mapped[Decimal]
     pack_price_cents: Mapped[int]
     observed_at: Mapped[datetime]
+    created_at: Mapped[datetime]
+
+
+class StockMovement(Entity):
+    """Append-only signed change to an ingredient's stock, in its base unit."""
+
+    __tablename__ = "stock_movements"
+    ingredient_id: Mapped[UUID]
+    kind: Mapped[str]
+    delta: Mapped[Decimal]
+    counted_qty: Mapped[Decimal | None]
+    occurred_at: Mapped[datetime]
+    ref_id: Mapped[UUID | None]
+    note: Mapped[str | None]
     created_at: Mapped[datetime]

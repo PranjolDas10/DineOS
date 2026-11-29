@@ -202,6 +202,25 @@ async def portion_costs(session: AsyncSession) -> dict[UUID, Decimal | None]:
     return result
 
 
+async def ingredient_usage(
+    session: AsyncSession, sold: Sequence[tuple[UUID, Decimal]]
+) -> dict[UUID, Decimal]:
+    """Raw ingredients that (menu item, quantity sold) pairs use in theory, from the recipes
+    flattened through sub-recipes. Items without a recipe use nothing we can know."""
+    if not sold:
+        return {}
+    yields, lines = await _graph(session)
+    flat = ingredient_quantities(yields, lines)
+    items = await session.execute(select(MenuItem.id, MenuItem.recipe_id, MenuItem.portion_qty))
+    portions = {item_id: (recipe_id, qty) for item_id, recipe_id, qty in items}
+    usage: dict[UUID, Decimal] = defaultdict(Decimal)
+    for item_id, quantity in sold:
+        recipe_id, portion_qty = portions.get(item_id, (None, Decimal(0)))
+        for ingredient_id, per_unit in flat.get(recipe_id, {}).items() if recipe_id else ():
+            usage[ingredient_id] += quantity * portion_qty * per_unit
+    return dict(usage)
+
+
 async def menu_item_names(session: AsyncSession) -> dict[UUID, str]:
     return {
         item_id: name for item_id, name in await session.execute(select(MenuItem.id, MenuItem.name))

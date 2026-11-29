@@ -31,6 +31,7 @@ from app.auth.cli import create_owner
 from app.auth.tokens import issue_access
 from app.config import MigrationSettings
 from app.db import SessionLocal, set_tenant
+from app.inventory import service as inventory
 from app.ledger import service as _ledger  # noqa: F401  (registers the post_order job)
 from app.main import app
 from app.menu import service as menu
@@ -46,6 +47,7 @@ INGREDIENTS = {
     "Lamb shoulder": ("g", 5000, 14080),
     "Paneer": ("g", 2000, 4180),
     "Onion": ("g", 22680, 5720),
+    "Tomatoes": ("g", 11340, 2400),
     "Tomato puree": ("g", 3000, 1140),
     "Butter": ("g", 1000, 2090),
     "Cream": ("ml", 1000, 1360),
@@ -67,6 +69,27 @@ PRICE_MOVES = {
     "Chicken thigh": (5, 11400),  # +8%
     "Onion": (3, 5150),  # -10%
 }
+# name: (par level, reorder point, on hand now), in the base unit. Counted at par a week ago;
+# "now" is a count taken as the seed runs, so a few items read low or out (Tomatoes, as on
+# the product cover) and raise low-stock alerts.
+STOCK = {
+    "Chicken thigh": (20000, 8000, 14500),
+    "Lamb shoulder": (10000, 4000, 6200),
+    "Paneer": (8000, 3000, 2400),
+    "Onion": (25000, 10000, 18000),
+    "Tomatoes": (12000, 4000, 1800),
+    "Tomato puree": (9000, 3000, 5200),
+    "Butter": (4000, 1500, 2600),
+    "Cream": (6000, 2000, 3100),
+    "Yogurt": (7560, 3000, 4200),
+    "Ginger-garlic paste": (3000, 1000, 1900),
+    "Garam masala": (1000, 300, 620),
+    "Chickpeas": (5000, 2000, 3600),
+    "Spinach": (5000, 2000, 2800),
+    "Flour": (22680, 8000, 15400),
+    "Basmati rice": (18144, 6000, 11200),
+    "Mango pulp": (3400, 850, 0),
+}
 # name: (yield_qty, yield_unit, [(ingredient or sub-recipe, qty)]); sub-recipes come first
 RECIPES: dict[str, tuple[int, str, list[tuple[str, int]]]] = {
     "Onion masala": (
@@ -74,6 +97,7 @@ RECIPES: dict[str, tuple[int, str, list[tuple[str, int]]]] = {
         "g",
         [
             ("Onion", 1200),
+            ("Tomatoes", 300),
             ("Ginger-garlic paste", 100),
             ("Tomato puree", 400),
             ("Garam masala", 20),
@@ -199,9 +223,9 @@ async def seed(password: str, reset: bool = False) -> None:
 
         ids: dict[str, str] = {}
         for name, (unit, qty, cents) in INGREDIENTS.items():
-            ids[name] = (await call("POST", "/v1/ingredients", {"name": name, "base_unit": unit}))[
-                "id"
-            ]
+            par, reorder, _ = STOCK[name]
+            body = {"name": name, "base_unit": unit, "par_level": par, "reorder_point": reorder}
+            ids[name] = (await call("POST", "/v1/ingredients", body))["id"]
             prices = f"/v1/ingredients/{ids[name]}/prices"
             # The starting price predates the demo window; some then move inside it.
             await call(
@@ -282,8 +306,9 @@ async def seed(password: str, reset: bool = False) -> None:
                     if d == 0 and channel == "ubereats" and i == 0:  # a cancel today, for the demo
                         payload["status"] = "cancelled"
                     await orders.ingest(session, "dineos", payload, None, menu_ids)
-    while await jobs.run_once(["post_order"]) is not None:
+    while await jobs.run_once(["post_order", "order_stock"]) is not None:
         pass
+    await _seed_stock(tenant, today, tz)
     await _seed_receipts(tenant, today)
     async with SessionLocal() as session, session.begin():
         await set_tenant(session, tenant)
@@ -297,6 +322,30 @@ async def seed(password: str, reset: bool = False) -> None:
                 " Menu costs shows which dishes it changes.",
             )
     print(f"Seeded {n} orders over {DAYS} days and {len(RECEIPTS)} receipts. Log in as {EMAIL}.")
+
+
+async def _seed_stock(tenant: uuid.UUID, today: date, tz: ZoneInfo) -> None:
+    """Counts after the sales are in, so each count's delta reads like a real correction."""
+    week_ago = datetime.combine(today - timedelta(days=7), time(10), tz)
+    just_now = datetime.now(tz) - timedelta(minutes=1)
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, tenant)
+        ids = {n: i for i, (n, _) in (await inventory.ingredient_labels(session)).items()}
+        for when, pick in ((week_ago, 0), (just_now, 2)):
+            await inventory.record_counts(
+                session,
+                [
+                    {
+                        "id": await session.scalar(text("SELECT uuidv7()")),  # time-ordered
+                        "ingredient_id": ids[name],
+                        "counted_qty": Decimal(levels[pick]),
+                        "counted_at": when,
+                    }
+                    for name, levels in STOCK.items()
+                ],
+            )
+    while await jobs.run_once(["check_stock"]) is not None:
+        pass
 
 
 # Parsed receipts waiting for review, as if the model had read them: (description, qty, unit,
