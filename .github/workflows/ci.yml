@@ -118,7 +118,9 @@ jobs:
           uv sync --locked
           uv run alembic upgrade head
           uv run python -m app.seed
-          uv run uvicorn app.main:app --port 8000 &
+          # The venv's own binary, not `uv run`: a background uv process holds the cache lock,
+          # and setup-uv's post-job cache prune then times out.
+          .venv/bin/uvicorn app.main:app --port 8000 &
       - working-directory: web
         run: |
           npm ci
