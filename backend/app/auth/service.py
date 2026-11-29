@@ -410,14 +410,9 @@ async def accept_invite(token: str, password: str) -> dict[str, Any]:
     even when two people press accept at the same moment."""
     async with SessionLocal() as session, session.begin():
         invite = await _invite(session, token)
-        user = await _user_by_email(session, invite.email)
-        if user is None:
-            user_id = await _new_user(session, invite.email, password)
-        elif await _password_ok(user.password_hash, password):
-            user_id = user.id
-        else:
-            raise Problem(401, "Wrong password for this account.", _UNAUTHORIZED)
         await set_tenant(session, invite.tenant_id)
+        # Claim first: a second concurrent accept waits on this row lock and then gets a 410,
+        # instead of racing to create the same new account. Any later failure rolls it back.
         claimed = await session.scalar(
             text(
                 "UPDATE invites SET accepted_at = now() WHERE id = :id AND accepted_at IS NULL"
@@ -426,7 +421,17 @@ async def accept_invite(token: str, password: str) -> dict[str, Any]:
             {"id": invite.id},
         )
         if claimed is None:
-            raise _invite_gone()  # rolls back a just-created account too
+            raise _invite_gone()
+        user = await _user_by_email(session, invite.email)
+        if user is None:
+            user_id = await _new_user(session, invite.email, password)
+        else:
+            # Whoever holds the link can try this account's password: cap it per account,
+            # like login, or a manager could invite a victim's email and guess from many IPs.
+            await ratelimit.check(ratelimit.LOGIN_ACCOUNT, invite.email.lower())
+            if not await _password_ok(user.password_hash, password):
+                raise Problem(401, "Wrong password for this account.", _UNAUTHORIZED)
+            user_id = user.id
         # Already a member (invited twice, or joined another way): keep the role they have.
         await session.execute(
             text(

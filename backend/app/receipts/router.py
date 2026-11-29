@@ -10,11 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import crud, storage
 from app.api import Limit, Page, etag, if_match
-from app.auth.service import Claims, TenantSession
+from app.auth.service import Claims, Managers, TenantSession
 from app.receipts import review, service
 from app.receipts.models import Receipt, ReceiptLine
 
 router = APIRouter(prefix="/v1/receipts", tags=["receipts"])
+# Staff scan (upload + create). Reading totals and confirming prices is owners' and managers'.
 
 
 class ReceiptCreate(BaseModel):
@@ -81,21 +82,21 @@ async def create_receipt(
     return row
 
 
-@router.get("", response_model=Page[ReceiptOut])
+@router.get("", response_model=Page[ReceiptOut], dependencies=[Managers])
 async def list_receipts(
     session: TenantSession, cursor: UUID | None = None, limit: Limit = 50
 ) -> Any:
     return await crud.page(session, Receipt, cursor, limit)
 
 
-@router.get("/{receipt_id}", response_model=ReceiptDetail)
+@router.get("/{receipt_id}", response_model=ReceiptDetail, dependencies=[Managers])
 async def get_receipt(receipt_id: UUID, session: TenantSession, response: Response) -> Any:
     receipt = await crud.get_or_404(session, Receipt, receipt_id)
     response.headers["ETag"] = etag(receipt.version)
     return await _detail(session, receipt)
 
 
-@router.post("/{receipt_id}/confirm", response_model=ReceiptDetail)
+@router.post("/{receipt_id}/confirm", response_model=ReceiptDetail, dependencies=[Managers])
 async def confirm_receipt(
     receipt_id: UUID,
     body: review.ConfirmIn,

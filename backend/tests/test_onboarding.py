@@ -355,9 +355,6 @@ STAFF_ROUTES = {
     ("GET", "/v1/waste"),
     ("POST", "/v1/receipts/upload-url"),
     ("POST", "/v1/receipts"),
-    ("GET", "/v1/receipts"),
-    ("GET", "/v1/receipts/{receipt_id}"),
-    ("POST", "/v1/receipts/{receipt_id}/confirm"),
 }
 
 
@@ -394,10 +391,11 @@ async def test_staff_get_403_on_money_and_settings(
         "/v1/integrations",
         "/v1/auth/members",
         "/v1/auth/invites",
+        "/v1/receipts",
     ):
         assert (await client.get(url, headers=staff)).status_code == 403, url
         assert (await client.get(url, headers=owner)).status_code != 403, url
-    for url in ("/v1/stock", "/v1/checklists/today", "/v1/receipts", "/v1/waste"):
+    for url in ("/v1/stock", "/v1/checklists/today", "/v1/waste", "/v1/alerts"):
         assert (await client.get(url, headers=staff)).status_code == 200, url
 
 

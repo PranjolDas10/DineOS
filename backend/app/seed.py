@@ -221,7 +221,7 @@ async def seed(password: str, reset: bool = False) -> None:
     # A second, newly opened location: the restaurant switcher has somewhere to go.
     second = await create_owner("Curry Original Downtown (demo)", EMAIL, password, TZ)
     async with owner.begin() as conn:
-        # A staff login for the role-aware views: today's checklist, stock, receipts; no money.
+        # A staff login for the role-aware views: checklists, stock, waste, scanning; no money.
         staff_id = await conn.scalar(
             text("INSERT INTO users (email, password_hash) VALUES (:e, :h) RETURNING id"),
             {"e": STAFF_EMAIL, "h": hash_password(password)},
