@@ -232,6 +232,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/waste/upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Waste Upload Url
+         * @description Optional photo for a waste entry: PUT it to the returned URL, then send its object_key
+         *     as the entry's photo_key.
+         */
+        post: operations["waste_upload_url"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/waste": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Waste
+         * @description The waste log, newest first, with cost and a short-lived photo URL.
+         */
+        get: operations["list_waste"];
+        put?: never;
+        /**
+         * Record Waste
+         * @description Log thrown-away food. Takes it off stock and posts its cost to the ledger as a waste
+         *     expense. Idempotent by each entry's id, so an offline phone can resend a batch.
+         */
+        post: operations["record_waste"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/recipes": {
         parameters: {
             query?: never;
@@ -1154,6 +1200,11 @@ export interface components {
             labor_cents: number;
             /** Profit Cents */
             profit_cents: number;
+            /**
+             * Waste Cents
+             * @description Booked waste; not in profit_cents (no channel)
+             */
+            waste_cents: number;
         };
         /**
          * DishCost
@@ -1611,7 +1662,8 @@ export interface components {
         /**
          * MovementIn
          * @description A stock change entered on a device. The client's UUIDv7 id makes a retried sync a no-op.
-         *     Counts go to /v1/stock/counts and sale usage is posted by the server, so neither is here.
+         *     Counts go to /v1/stock/counts, waste to /v1/waste (it needs a reason), and sale usage is
+         *     posted by the server, so none of those is here.
          */
         MovementIn: {
             /**
@@ -1628,10 +1680,10 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "receipt" | "waste" | "transfer";
+            kind: "receipt" | "transfer";
             /**
              * Delta
-             * @description Signed, in the base unit; waste is negative
+             * @description Signed, in the base unit
              */
             delta: number | string;
             /**
@@ -1831,6 +1883,13 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** Page[WasteOut] */
+        Page_WasteOut_: {
+            /** Items */
+            items: components["schemas"]["WasteOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** PriceChange */
         PriceChange: {
             /**
@@ -1899,6 +1958,8 @@ export interface components {
         ProfitReport: {
             /** Labor Cents */
             labor_cents: number;
+            /** Waste Cents */
+            waste_cents: number;
             /** Sales With Unknown Food Cost */
             sales_with_unknown_food_cost: number;
             /** Daily */
@@ -2451,6 +2512,92 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * WasteIn
+         * @description Food thrown away, logged on a device. The client's UUIDv7 id makes a retried sync a
+         *     no-op. photo_key comes from POST /v1/waste/upload-url, uploaded before this is sent.
+         */
+        WasteIn: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Ingredient Id
+             * Format: uuid
+             */
+            ingredient_id: string;
+            /**
+             * Quantity
+             * @description Thrown away, in the base unit
+             */
+            quantity: number | string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "spoiled" | "dropped" | "overcooked" | "expired" | "other";
+            /** Note */
+            note?: string | null;
+            /** Photo Key */
+            photo_key?: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+        };
+        /** WasteOut */
+        WasteOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Ingredient Id
+             * Format: uuid
+             */
+            ingredient_id: string;
+            /** Ingredient Name */
+            ingredient_name: string;
+            base_unit: components["schemas"]["BaseUnit"];
+            /** Quantity */
+            quantity: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "spoiled" | "dropped" | "overcooked" | "expired" | "other";
+            /** Note */
+            note: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Cost Cents
+             * @description At the price current when it happened; null = no price
+             */
+            cost_cents: number | null;
+            /**
+             * Photo Url
+             * @description Presigned, short-lived
+             */
+            photo_url: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** WastesIn */
+        WastesIn: {
+            /** Entries */
+            entries: components["schemas"]["WasteIn"][];
         };
     };
     responses: never;
@@ -3019,6 +3166,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MovementOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    waste_upload_url: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadUrlIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadUrlOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_waste: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_WasteOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_waste: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WastesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WasteOut"][];
                 };
             };
             /** @description Validation Error */

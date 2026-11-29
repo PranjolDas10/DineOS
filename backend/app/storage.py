@@ -3,16 +3,50 @@ proxies file bytes: clients upload straight to storage with a presigned PUT URL,
 worker reads the object back. Keys always start with "<tenant_id>/"."""
 
 import time
-from typing import Any
+import uuid
+from typing import Any, Literal
 
 import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
+from pydantic import BaseModel
 
 from app.config import settings
 
 BUCKET = "uploads"
 UPLOAD_TTL_SECONDS = 600
+PHOTO_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
+
+
+class UploadUrlIn(BaseModel):
+    content_type: Literal["image/jpeg", "image/png", "image/webp"]
+
+
+class UploadUrlOut(BaseModel):
+    object_key: str
+    upload_url: str
+    expires_in: int
+
+
+def photo_upload(tenant_id: str, content_type: str) -> dict[str, Any]:
+    """Step 1 of every photo upload (receipts, waste, checklist proof): a fresh key namespaced
+    by tenant and a presigned PUT for it. The client then registers the key with the record."""
+    ext = next(e for e, mt in PHOTO_TYPES.items() if mt == content_type)
+    key = f"{tenant_id}/{uuid.uuid4()}.{ext}"
+    return {
+        "object_key": key,
+        "upload_url": presign_put(key, content_type),
+        "expires_in": UPLOAD_TTL_SECONDS,
+    }
+
+
+def is_photo_key(tenant_id: str, key: str) -> bool:
+    """A key from photo_upload for this tenant, so a record can't point at another tenant's file."""
+    return key.startswith(f"{tenant_id}/") and key.rsplit(".", 1)[-1] in PHOTO_TYPES
+
+
+def media_type(key: str) -> str:
+    return PHOTO_TYPES[key.rsplit(".", 1)[-1]]
 
 
 def _client(endpoint: str) -> Any:

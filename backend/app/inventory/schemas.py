@@ -14,6 +14,7 @@ from pydantic import (
 
 from app.units import BaseUnit
 
+Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 # A stock quantity in the ingredient's base unit (g, ml or each).
 Qty = Annotated[Decimal, Field(ge=0, description="In the ingredient's base unit")]
@@ -106,21 +107,20 @@ class StockLevelOut(BaseModel):
 
 class MovementIn(BaseModel):
     """A stock change entered on a device. The client's UUIDv7 id makes a retried sync a no-op.
-    Counts go to /v1/stock/counts and sale usage is posted by the server, so neither is here."""
+    Counts go to /v1/stock/counts, waste to /v1/waste (it needs a reason), and sale usage is
+    posted by the server, so none of those is here."""
 
     id: UUID
     ingredient_id: UUID
-    kind: Literal["receipt", "waste", "transfer"]
-    delta: Annotated[Decimal, Field(description="Signed, in the base unit; waste is negative")]
+    kind: Literal["receipt", "transfer"]
+    delta: Annotated[Decimal, Field(description="Signed, in the base unit")]
     occurred_at: AwareDatetime
-    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+    note: Note | None = None
 
     @model_validator(mode="after")
     def sign_matches_kind(self) -> Self:
         if self.delta == 0:
             raise ValueError("delta can't be 0")
-        if self.kind == "waste" and self.delta > 0:
-            raise ValueError("waste takes stock away, so its delta is negative")
         if self.kind == "receipt" and self.delta < 0:
             raise ValueError("a receipt adds stock, so its delta is positive")
         return self
@@ -135,7 +135,7 @@ class CountIn(BaseModel):
     ingredient_id: UUID
     counted_qty: Qty
     counted_at: AwareDatetime
-    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+    note: Note | None = None
 
 
 class CountsIn(BaseModel):
@@ -152,4 +152,46 @@ class MovementOut(BaseModel):
     occurred_at: datetime
     ref_id: UUID | None
     note: str | None
+    created_at: datetime
+
+
+WasteReason = Literal["spoiled", "dropped", "overcooked", "expired", "other"]
+
+
+class WasteIn(BaseModel):
+    """Food thrown away, logged on a device. The client's UUIDv7 id makes a retried sync a
+    no-op. photo_key comes from POST /v1/waste/upload-url, uploaded before this is sent."""
+
+    id: UUID
+    ingredient_id: UUID
+    quantity: Annotated[Decimal, Field(gt=0, description="Thrown away, in the base unit")]
+    reason: WasteReason
+    note: Note | None = None
+    photo_key: Annotated[str, StringConstraints(max_length=200)] | None = None
+    occurred_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def other_needs_note(self) -> Self:
+        if self.reason == "other" and not self.note:
+            raise ValueError('reason "other" needs a note')
+        return self
+
+
+class WastesIn(BaseModel):
+    entries: Annotated[list[WasteIn], Field(min_length=1, max_length=500)]
+
+
+class WasteOut(BaseModel):
+    id: UUID
+    ingredient_id: UUID
+    ingredient_name: str
+    base_unit: BaseUnit
+    quantity: Decimal
+    reason: WasteReason
+    note: str | None
+    occurred_at: datetime
+    cost_cents: Annotated[
+        int | None, Field(description="At the price current when it happened; null = no price")
+    ]
+    photo_url: Annotated[str | None, Field(description="Presigned, short-lived")]
     created_at: datetime

@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
@@ -15,16 +15,6 @@ from app.receipts import review, service
 from app.receipts.models import Receipt, ReceiptLine
 
 router = APIRouter(prefix="/v1/receipts", tags=["receipts"])
-
-
-class UploadUrlIn(BaseModel):
-    content_type: Literal["image/jpeg", "image/png", "image/webp"]
-
-
-class UploadUrlOut(BaseModel):
-    object_key: str
-    upload_url: str
-    expires_in: int
 
 
 class ReceiptCreate(BaseModel):
@@ -73,16 +63,11 @@ class ReceiptDetail(ReceiptOut):
     lines: list[ReceiptLineOut]
 
 
-@router.post("/upload-url", response_model=UploadUrlOut)
-async def receipt_upload_url(body: UploadUrlIn, claims: Claims) -> Any:
+@router.post("/upload-url", response_model=storage.UploadUrlOut)
+async def receipt_upload_url(body: storage.UploadUrlIn, claims: Claims) -> Any:
     """Step 1: get a short-lived URL, then PUT the photo straight to storage with the same
     Content-Type. The API never handles image bytes."""
-    key = service.new_object_key(claims["tid"], body.content_type)
-    return {
-        "object_key": key,
-        "upload_url": storage.presign_put(key, body.content_type),
-        "expires_in": storage.UPLOAD_TTL_SECONDS,
-    }
+    return storage.photo_upload(claims["tid"], body.content_type)
 
 
 @router.post("", status_code=201, response_model=ReceiptOut)

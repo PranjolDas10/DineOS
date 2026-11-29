@@ -26,7 +26,7 @@ from sqlalchemy import text
 
 from app import storage
 from app.db import SessionLocal, set_tenant
-from app.receipts import extractor, service
+from app.receipts import extractor
 
 # USD per million tokens (input, output), from Anthropic's price list on 2026-10-25.
 # Update when prices change; cost numbers in old reports keep the prices they used.
@@ -172,7 +172,7 @@ async def run(tenant: UUID, models: list[str], limit: int | None) -> list[dict[s
             image = await asyncio.to_thread(storage.get_bytes, item["key"])
             started = time.perf_counter()
             try:
-                result = await extractor.extract(image, service.media_type(item["key"]), model)
+                result = await extractor.extract(image, storage.media_type(item["key"]), model)
             except extractor.Unreadable:
                 empty = extractor.Extraction(
                     supplier_name=None, receipt_date=None, total_cents=None, lines=[]

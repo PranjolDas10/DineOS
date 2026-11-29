@@ -63,6 +63,11 @@ def sale_entries(
     return entries, complete
 
 
+def waste_entries(cost_cents: int) -> list[Entry]:
+    """Food thrown away: an expense, paid for out of stock."""
+    return [Entry("waste", cost_cents), Entry("inventory", -cost_cents)]
+
+
 def reversal_entries(entries: list[Entry]) -> list[Entry]:
     """Exactly cancels a transaction. Corrections never edit the books, they add to them."""
     return [Entry(e.account, -e.amount_cents, e.menu_item_id) for e in entries]

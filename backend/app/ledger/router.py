@@ -47,10 +47,12 @@ class DayProfit(ProfitRow):
     date: date
     labor_cents: int
     profit_cents: int
+    waste_cents: int = Field(description="Booked waste; not in profit_cents (no channel)")
 
 
 class ProfitReport(BaseModel):
     labor_cents: int
+    waste_cents: int
     sales_with_unknown_food_cost: int
     daily: list[DayProfit]
     channels: list[ChannelProfit]

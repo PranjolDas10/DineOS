@@ -213,6 +213,7 @@ async def test_profit_by_channel_and_dish_with_a_correction(
             "gross_profit_cents": 5604,
             "labor_cents": 12000,
             "profit_cents": -6396,
+            "waste_cents": 0,
         }
     ]
     assert [(d["name"], d["revenue_cents"], d["food_cost_cents"]) for d in report["dishes"]] == [
