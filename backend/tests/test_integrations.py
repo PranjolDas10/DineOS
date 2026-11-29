@@ -198,6 +198,13 @@ async def test_cancel_reverses_the_sale_even_if_an_old_webhook_arrives_last(
     total = await tenant_rows(store, "SELECT coalesce(sum(amount_cents), 0) FROM ledger_entries")
     assert total[0][0] == 0
     assert uber.accepted == ["ue-1"]
+    # Nothing was sold: its dishes (not on this menu) aren't flagged as unmatched sales either.
+    resp = await client.get(
+        "/v1/orders/unmatched",
+        params={"since": "2026-11-01T00:00:00Z"},
+        headers=auth_headers(store),
+    )
+    assert resp.json()["items"] == []
 
 
 async def test_unknown_store_and_other_events_are_acknowledged_and_ignored(

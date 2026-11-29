@@ -218,7 +218,8 @@ async def units_sold(session: AsyncSession, since: datetime) -> dict[UUID, Decim
     rows = await session.execute(
         select(OrderItem.menu_item_id, func.sum(OrderItem.quantity))
         .join(Order, Order.id == OrderItem.order_id)
-        .where(Order.placed_at >= since, OrderItem.menu_item_id.is_not(None))
+        .where(Order.placed_at >= since, Order.status != "cancelled")
+        .where(OrderItem.menu_item_id.is_not(None))
         .group_by(OrderItem.menu_item_id)
     )
     return {menu_item_id: qty for menu_item_id, qty in rows if menu_item_id is not None}
@@ -238,7 +239,8 @@ async def unmatched_sales(session: AsyncSession, since: datetime) -> list[dict[s
             func.max(Order.placed_at).label("last_sold_at"),
         )
         .join(Order, Order.id == OrderItem.order_id)
-        .where(Order.placed_at >= since, OrderItem.menu_item_id.is_(None))
+        .where(Order.placed_at >= since, Order.status != "cancelled")
+        .where(OrderItem.menu_item_id.is_(None))
         .group_by(name)  # the menu match ignores case, so the grouping does too
         .order_by(sales.desc(), name)
     )
