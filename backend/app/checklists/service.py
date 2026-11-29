@@ -13,11 +13,11 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import any_, select, text
+from sqlalchemy import any_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import crud, jobs
+from app import crud, jobs, storage
 from app.alerts import service as alerts
 from app.api import Problem
 from app.checklists.models import Check, Run, Template
@@ -104,7 +104,8 @@ async def checklist_overdue(session: AsyncSession, payload: dict[str, Any]) -> N
 
 async def run_state(session: AsyncSession, run: Run) -> dict[str, Any]:
     """Each item's state is its check event with the latest checked_at (tie: highest id).
-    Arrival order doesn't matter, so offline phones syncing late can't flip newer state."""
+    Arrival order doesn't matter, so offline phones syncing late can't flip newer state.
+    A checked item shows the newest photo taken when it was checked (photo proof)."""
     latest = await session.execute(
         select(Check.item_id, Check.checked)
         .where(Check.run_id == run.id)
@@ -112,7 +113,21 @@ async def run_state(session: AsyncSession, run: Run) -> dict[str, Any]:
         .order_by(Check.item_id, Check.checked_at.desc(), Check.id.desc())
     )
     checked = {item_id: is_checked for item_id, is_checked in latest}
-    items = [{**i, "checked": checked.get(UUID(i["id"]), False)} for i in run.items]
+    photos = await session.execute(
+        select(Check.item_id, Check.photo_key)
+        .where(Check.run_id == run.id, Check.checked, Check.photo_key.is_not(None))
+        .ext(distinct_on(Check.item_id))
+        .order_by(Check.item_id, Check.checked_at.desc(), Check.id.desc())
+    )
+    photo = {item_id: key for item_id, key in photos}
+    items = []
+    for i in run.items:
+        item_id = UUID(i["id"])
+        is_checked = checked.get(item_id, False)
+        key = photo.get(item_id) if is_checked else None
+        items.append(
+            {**i, "checked": is_checked, "photo_url": storage.presign_get(key) if key else None}
+        )
     return {
         "id": run.id,
         "template_id": run.template_id,
@@ -129,6 +144,32 @@ async def run_state(session: AsyncSession, run: Run) -> dict[str, Any]:
 async def runs_for(session: AsyncSession, day: date) -> list[dict[str, Any]]:
     runs = await session.scalars(select(Run).where(Run.business_date == day).order_by(Run.due_at))
     return [await run_state(session, run) for run in runs]
+
+
+async def history(session: AsyncSession, cursor: UUID | None, limit: int) -> dict[str, Any]:
+    """Past and current runs, most recent business day first; the cursor is the last run id."""
+    stmt = select(Run).order_by(Run.business_date.desc(), Run.id.desc()).limit(limit + 1)
+    if cursor is not None:
+        last = await crud.get_or_404(session, Run, cursor)
+        stmt = stmt.where(tuple_(Run.business_date, Run.id) < tuple_(last.business_date, last.id))
+    runs = list(await session.scalars(stmt))
+    more = len(runs) > limit
+    return {
+        "items": [await run_state(session, r) for r in runs[:limit]],
+        "next_cursor": runs[limit - 1].id if more else None,
+    }
+
+
+async def attach_photo(
+    session: AsyncSession, tenant_id: str, check_id: UUID, photo_key: str
+) -> dict[str, Any]:
+    """Attach (or replace) the photo on a synced check event. Setting the same key again is a
+    no-op, so the phone can retry. 404 until the check itself has synced: the phone retries."""
+    if not storage.is_photo_key(tenant_id, photo_key):
+        raise Problem(422, "object_key must come from POST /v1/checklists/upload-url.")
+    check = await crud.get_or_404(session, Check, check_id)
+    check.photo_key = photo_key
+    return await run_state(session, await crud.get_or_404(session, Run, check.run_id))
 
 
 async def record_checks(
