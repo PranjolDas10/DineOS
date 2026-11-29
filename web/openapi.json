@@ -3031,6 +3031,180 @@
         }
       }
     },
+    "/v1/checklists/runs": {
+      "get": {
+        "tags": [
+          "checklists"
+        ],
+        "summary": "Run History",
+        "description": "Completion history: runs, most recent business day first, with photo proof.",
+        "operationId": "run_history",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_RunOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/checklists/upload-url": {
+      "post": {
+        "tags": [
+          "checklists"
+        ],
+        "summary": "Checklist Upload Url",
+        "description": "Photo proof, step 1: PUT the photo to the returned URL, then attach its object_key to\nthe check event with PUT /checks/{check_id}/photo.",
+        "operationId": "checklist_upload_url",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadUrlIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadUrlOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/checklists/checks/{check_id}/photo": {
+      "put": {
+        "tags": [
+          "checklists"
+        ],
+        "summary": "Attach Check Photo",
+        "description": "Photo proof, step 2: attach the uploaded photo to a check event (its client id).\nOffline-safe: send it after the check syncs; 404 means the check hasn't arrived yet.",
+        "operationId": "attach_check_photo",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "check_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Check Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/alerts": {
       "get": {
         "tags": [
@@ -6296,6 +6470,35 @@
         ],
         "title": "Page[RecipeOut]"
       },
+      "Page_RunOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[RunOut]"
+      },
       "Page_StaffOut_": {
         "properties": {
           "items": {
@@ -6411,6 +6614,20 @@
           "next_cursor"
         ],
         "title": "Page[WasteOut]"
+      },
+      "PhotoIn": {
+        "properties": {
+          "object_key": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Object Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "object_key"
+        ],
+        "title": "PhotoIn"
       },
       "PriceChange": {
         "properties": {
@@ -7228,12 +7445,25 @@
           "checked": {
             "type": "boolean",
             "title": "Checked"
+          },
+          "photo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Url",
+            "description": "Photo proof: presigned, short-lived; only while the item is checked"
           }
         },
         "type": "object",
         "required": [
           "label",
-          "checked"
+          "checked",
+          "photo_url"
         ],
         "title": "RunItem"
       },

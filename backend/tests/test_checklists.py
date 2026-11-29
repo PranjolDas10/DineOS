@@ -193,3 +193,73 @@ async def test_editing_a_template_leaves_todays_run_alone(
     assert resp.status_code == 200
     [same] = (await today(client, h))["runs"]
     assert [i["label"] for i in same["items"]] == [i["label"] for i in run["items"]]
+
+
+async def test_photo_proof_attaches_after_the_check_syncs(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]], make_tenant: MakeTenant
+) -> None:
+    tenant_id, h = tenant
+    await make_template(client, h)
+    [run] = (await today(client, h))["runs"]
+    fryer = run["items"][0]["id"]
+    check = op(fryer, "2026-10-21T03:00Z")
+    upload = await client.post(
+        "/v1/checklists/upload-url", json={"content_type": "image/jpeg"}, headers=h
+    )
+    key = upload.json()["object_key"]
+    assert key.startswith(f"{tenant_id}/")
+    photo_url = f"/v1/checklists/checks/{check['id']}/photo"
+
+    # The photo's upload finished before the check synced: not found yet, the phone retries.
+    assert (await client.put(photo_url, json={"object_key": key}, headers=h)).status_code == 404
+    url = f"/v1/checklists/runs/{run['id']}/checks"
+    await client.post(url, json={"checks": [check]}, headers=h)
+    first = await client.put(photo_url, json={"object_key": key}, headers=h)
+    again = await client.put(photo_url, json={"object_key": key}, headers=h)  # retried
+    assert first.status_code == again.status_code == 200, first.text
+    assert key in first.json()["items"][0]["photo_url"]
+    assert first.json()["items"][1]["photo_url"] is None
+
+    other = await make_tenant()
+    theirs = (
+        await client.post(
+            "/v1/checklists/upload-url",
+            json={"content_type": "image/jpeg"},
+            headers=auth_headers(other),
+        )
+    ).json()["object_key"]
+    resp = await client.put(photo_url, json={"object_key": theirs}, headers=h)
+    assert resp.status_code == 422  # can't point at another restaurant's file
+
+    # History shows the proof. Unchecking hides it, and a later re-check needs its own photo:
+    # an older check's photo is never shown as proof for a newer one.
+    [past] = (await client.get("/v1/checklists/runs", headers=h)).json()["items"]
+    assert key in past["items"][0]["photo_url"]
+    await client.post(url, json={"checks": [op(fryer, "2026-10-21T03:05Z", False)]}, headers=h)
+    [past] = (await client.get("/v1/checklists/runs", headers=h)).json()["items"]
+    assert past["items"][0]["photo_url"] is None
+    recheck = op(fryer, "2026-10-21T03:10Z")
+    resp = await client.post(url, json={"checks": [recheck]}, headers=h)
+    assert resp.json()["items"][0]["photo_url"] is None
+    resp = await client.put(
+        f"/v1/checklists/checks/{recheck['id']}/photo", json={"object_key": key}, headers=h
+    )
+    assert key in resp.json()["items"][0]["photo_url"]
+
+
+async def test_history_pages_most_recent_day_first(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]]
+) -> None:
+    _, h = tenant
+    await make_template(client, h)
+    for day in ("2026-10-19", "2026-10-21", "2026-10-20"):
+        await today(client, h, day)
+    page = (await client.get("/v1/checklists/runs", params={"limit": 2}, headers=h)).json()
+    assert [r["business_date"] for r in page["items"]] == ["2026-10-21", "2026-10-20"]
+    rest = (
+        await client.get(
+            "/v1/checklists/runs", params={"limit": 2, "cursor": page["next_cursor"]}, headers=h
+        )
+    ).json()
+    assert [r["business_date"] for r in rest["items"]] == ["2026-10-19"]
+    assert rest["next_cursor"] is None

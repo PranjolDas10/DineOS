@@ -6,9 +6,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
-from app import crud
+from app import crud, storage
 from app.api import Limit, Page, etag, if_match
-from app.auth.service import TenantSession
+from app.auth.service import Claims, TenantSession
 from app.checklists import service
 from app.checklists.models import Template
 
@@ -54,6 +54,9 @@ class TemplateOut(BaseModel):
 
 class RunItem(Item):
     checked: bool
+    photo_url: str | None = Field(
+        description="Photo proof: presigned, short-lived; only while the item is checked"
+    )
 
 
 class RunOut(BaseModel):
@@ -78,6 +81,10 @@ class CheckIn(BaseModel):
     item_id: UUID
     checked: bool = True
     checked_at: AwareDatetime = Field(description="When it happened on the device")
+
+
+class PhotoIn(BaseModel):
+    object_key: Annotated[str, StringConstraints(max_length=200)]
 
 
 class ChecksIn(BaseModel):
@@ -135,3 +142,25 @@ async def today(session: TenantSession, day: date | None = None) -> Any:
 async def record_checks(run_id: UUID, body: ChecksIn, session: TenantSession) -> Any:
     checks = [c.model_dump() for c in body.checks]
     return await service.record_checks(session, run_id, checks)
+
+
+@router.get("/runs", response_model=Page[RunOut])
+async def run_history(session: TenantSession, cursor: UUID | None = None, limit: Limit = 50) -> Any:
+    """Completion history: runs, most recent business day first, with photo proof."""
+    return await service.history(session, cursor, limit)
+
+
+@router.post("/upload-url", response_model=storage.UploadUrlOut)
+async def checklist_upload_url(body: storage.UploadUrlIn, claims: Claims) -> Any:
+    """Photo proof, step 1: PUT the photo to the returned URL, then attach its object_key to
+    the check event with PUT /checks/{check_id}/photo."""
+    return storage.photo_upload(claims["tid"], body.content_type)
+
+
+@router.put("/checks/{check_id}/photo", response_model=RunOut)
+async def attach_check_photo(
+    check_id: UUID, body: PhotoIn, claims: Claims, session: TenantSession
+) -> Any:
+    """Photo proof, step 2: attach the uploaded photo to a check event (its client id).
+    Offline-safe: send it after the check syncs; 404 means the check hasn't arrived yet."""
+    return await service.attach_photo(session, claims["tid"], check_id, body.object_key)
