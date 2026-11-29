@@ -68,7 +68,11 @@ services:
 
   api:
     build: ../backend
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      # Uber Eats app. Empty = integration off; the API needs the secret to verify webhooks.
+      UBER_EATS_CLIENT_ID: ${UBER_EATS_CLIENT_ID:-}
+      UBER_EATS_CLIENT_SECRET: ${UBER_EATS_CLIENT_SECRET:-}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -104,6 +108,9 @@ services:
       <<: *backend-env
       # Empty means parse jobs fail and retry with backoff until a key is set.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # The worker fetches and accepts Uber Eats orders with these.
+      UBER_EATS_CLIENT_ID: ${UBER_EATS_CLIENT_ID:-}
+      UBER_EATS_CLIENT_SECRET: ${UBER_EATS_CLIENT_SECRET:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
