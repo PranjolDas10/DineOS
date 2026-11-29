@@ -231,15 +231,20 @@ async def test_photo_proof_attaches_after_the_check_syncs(
     resp = await client.put(photo_url, json={"object_key": theirs}, headers=h)
     assert resp.status_code == 422  # can't point at another restaurant's file
 
-    # History shows the proof; unchecking hides it, re-checking without a photo shows it again.
+    # History shows the proof. Unchecking hides it, and a later re-check needs its own photo:
+    # an older check's photo is never shown as proof for a newer one.
     [past] = (await client.get("/v1/checklists/runs", headers=h)).json()["items"]
     assert key in past["items"][0]["photo_url"]
     await client.post(url, json={"checks": [op(fryer, "2026-10-21T03:05Z", False)]}, headers=h)
     [past] = (await client.get("/v1/checklists/runs", headers=h)).json()["items"]
     assert past["items"][0]["photo_url"] is None
-    await client.post(url, json={"checks": [op(fryer, "2026-10-21T03:10Z")]}, headers=h)
-    [past] = (await client.get("/v1/checklists/runs", headers=h)).json()["items"]
-    assert key in past["items"][0]["photo_url"]
+    recheck = op(fryer, "2026-10-21T03:10Z")
+    resp = await client.post(url, json={"checks": [recheck]}, headers=h)
+    assert resp.json()["items"][0]["photo_url"] is None
+    resp = await client.put(
+        f"/v1/checklists/checks/{recheck['id']}/photo", json={"object_key": key}, headers=h
+    )
+    assert key in resp.json()["items"][0]["photo_url"]
 
 
 async def test_history_pages_most_recent_day_first(

@@ -105,26 +105,19 @@ async def checklist_overdue(session: AsyncSession, payload: dict[str, Any]) -> N
 async def run_state(session: AsyncSession, run: Run) -> dict[str, Any]:
     """Each item's state is its check event with the latest checked_at (tie: highest id).
     Arrival order doesn't matter, so offline phones syncing late can't flip newer state.
-    A checked item shows the newest photo taken when it was checked (photo proof)."""
+    A checked item shows the photo attached to that latest check (photo proof of this check,
+    never an older one)."""
     latest = await session.execute(
-        select(Check.item_id, Check.checked)
+        select(Check.item_id, Check.checked, Check.photo_key)
         .where(Check.run_id == run.id)
         .ext(distinct_on(Check.item_id))
         .order_by(Check.item_id, Check.checked_at.desc(), Check.id.desc())
     )
-    checked = {item_id: is_checked for item_id, is_checked in latest}
-    photos = await session.execute(
-        select(Check.item_id, Check.photo_key)
-        .where(Check.run_id == run.id, Check.checked, Check.photo_key.is_not(None))
-        .ext(distinct_on(Check.item_id))
-        .order_by(Check.item_id, Check.checked_at.desc(), Check.id.desc())
-    )
-    photo = {item_id: key for item_id, key in photos}
+    state = {item_id: (is_checked, key) for item_id, is_checked, key in latest}
     items = []
     for i in run.items:
-        item_id = UUID(i["id"])
-        is_checked = checked.get(item_id, False)
-        key = photo.get(item_id) if is_checked else None
+        is_checked, key = state.get(UUID(i["id"]), (False, None))
+        key = key if is_checked else None
         items.append(
             {**i, "checked": is_checked, "photo_url": storage.presign_get(key) if key else None}
         )
