@@ -166,6 +166,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Stock
+         * @description On hand for every ingredient, by name, with status ok / low / out / untracked.
+         */
+        get: operations["list_stock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/stock/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Stock Movements
+         * @description Movement history, oldest first, optionally for one ingredient.
+         */
+        get: operations["list_stock_movements"];
+        put?: never;
+        /**
+         * Record Stock Movements
+         * @description Append a batch of movements. Idempotent by each movement's id: resending a batch
+         *     (an offline phone retrying) returns the stored rows and adds nothing.
+         */
+        post: operations["record_stock_movements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/stock/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record Stock Counts
+         * @description Record shelf counts. The server turns each into a correction (delta) against what it
+         *     had on hand at the count's time. Idempotent by id.
+         */
+        post: operations["record_stock_counts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/recipes": {
         parameters: {
             query?: never;
@@ -1039,6 +1105,36 @@ export interface components {
             /** Delta Cents */
             delta_cents: number;
         };
+        /** CountIn */
+        CountIn: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Ingredient Id
+             * Format: uuid
+             */
+            ingredient_id: string;
+            /**
+             * Counted Qty
+             * @description In the ingredient's base unit
+             */
+            counted_qty: number | string;
+            /**
+             * Counted At
+             * Format: date-time
+             */
+            counted_at: string;
+            /** Note */
+            note?: string | null;
+        };
+        /** CountsIn */
+        CountsIn: {
+            /** Counts */
+            counts: components["schemas"]["CountIn"][];
+        };
         /** DayProfit */
         DayProfit: {
             /** Revenue Cents */
@@ -1230,6 +1326,10 @@ export interface components {
             base_unit: components["schemas"]["BaseUnit"];
             /** Default Supplier Id */
             default_supplier_id?: string | null;
+            /** Par Level */
+            par_level?: (number | string) | null;
+            /** Reorder Point */
+            reorder_point?: (number | string) | null;
         };
         /** IngredientOut */
         IngredientOut: {
@@ -1243,6 +1343,10 @@ export interface components {
             base_unit: components["schemas"]["BaseUnit"];
             /** Default Supplier Id */
             default_supplier_id: string | null;
+            /** Par Level */
+            par_level: string | null;
+            /** Reorder Point */
+            reorder_point: string | null;
             /** Version */
             version: number;
             /**
@@ -1262,6 +1366,10 @@ export interface components {
             name?: string | null;
             /** Default Supplier Id */
             default_supplier_id?: string | null;
+            /** Par Level */
+            par_level?: (number | string) | null;
+            /** Reorder Point */
+            reorder_point?: (number | string) | null;
         };
         /** IntegrationIn */
         IntegrationIn: {
@@ -1500,6 +1608,81 @@ export interface components {
             /** Dishes */
             dishes: components["schemas"]["MatrixDish"][];
         };
+        /**
+         * MovementIn
+         * @description A stock change entered on a device. The client's UUIDv7 id makes a retried sync a no-op.
+         *     Counts go to /v1/stock/counts and sale usage is posted by the server, so neither is here.
+         */
+        MovementIn: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Ingredient Id
+             * Format: uuid
+             */
+            ingredient_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "receipt" | "waste" | "transfer";
+            /**
+             * Delta
+             * @description Signed, in the base unit; waste is negative
+             */
+            delta: number | string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Note */
+            note?: string | null;
+        };
+        /** MovementOut */
+        MovementOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Ingredient Id
+             * Format: uuid
+             */
+            ingredient_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "count_adjust" | "receipt" | "sale_usage" | "waste" | "transfer";
+            /** Delta */
+            delta: string;
+            /** Counted Qty */
+            counted_qty: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Ref Id */
+            ref_id: string | null;
+            /** Note */
+            note: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** MovementsIn */
+        MovementsIn: {
+            /** Movements */
+            movements: components["schemas"]["MovementIn"][];
+        };
         /** OrderDetail */
         OrderDetail: {
             /**
@@ -1596,6 +1779,13 @@ export interface components {
         Page_MenuItemOut_: {
             /** Items */
             items: components["schemas"]["MenuItemOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** Page[MovementOut] */
+        Page_MovementOut_: {
+            /** Items */
+            items: components["schemas"]["MovementOut"][];
             /** Next Cursor */
             next_cursor: string | null;
         };
@@ -2065,6 +2255,33 @@ export interface components {
             hourly_rate_cents?: number | null;
             /** Active */
             active?: boolean | null;
+        };
+        /** StockLevelOut */
+        StockLevelOut: {
+            /**
+             * Ingredient Id
+             * Format: uuid
+             */
+            ingredient_id: string;
+            /** Name */
+            name: string;
+            base_unit: components["schemas"]["BaseUnit"];
+            /**
+             * On Hand
+             * @description null = never counted or moved
+             */
+            on_hand: string | null;
+            /** Par Level */
+            par_level: string | null;
+            /** Reorder Point */
+            reorder_point: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "low" | "out" | "untracked";
+            /** Counted At */
+            counted_at: string | null;
         };
         /** SupplierCreate */
         SupplierCreate: {
@@ -2683,6 +2900,125 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PriceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_stock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockLevelOut"][];
+                };
+            };
+        };
+    };
+    list_stock_movements: {
+        parameters: {
+            query?: {
+                ingredient_id?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_MovementOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_stock_movements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovementsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovementOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_stock_counts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CountsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovementOut"][];
                 };
             };
             /** @description Validation Error */

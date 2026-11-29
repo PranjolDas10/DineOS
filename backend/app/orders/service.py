@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import crud, jobs, storage
 from app.api import Problem
+from app.inventory import service as inventory
 from app.menu import service as menu
 from app.orders import parsing
 from app.orders.models import Order, OrderEvent, OrderItem, SalesImport
@@ -164,7 +165,38 @@ async def project(
     await jobs.enqueue(
         session, "post_order", {"order_id": str(order_id)}, dedupe_key=f"post_order:{event_id}"
     )
+    # A replay can map items that were unmatched before (menu item added since), so it always
+    # re-runs stock usage; the job posts only differences, so an extra run is harmless.
+    await jobs.enqueue(
+        session,
+        "order_stock",
+        {"order_id": str(order_id)},
+        dedupe_key=None if force else f"order_stock:{event_id}",
+    )
     return "new" if row["new"] else "updated"
+
+
+@jobs.job("order_stock")
+async def order_stock(session: AsyncSession, payload: dict[str, Any]) -> None:
+    """Take the order's theoretical ingredient usage (recipe portions x quantity sold) out of
+    stock. Converges to the order's current version, so retries, edits and cancels all land
+    right. Locked per order first, then read: a job for an older version that runs late reads
+    the current order, never its own stale copy."""
+    order_id = UUID(payload["order_id"])
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+        {"k": f"order_stock:{order_id}"},
+    )
+    order = await order_for_posting(session, order_id)
+    if order is None:
+        return
+    sold = [
+        (i["menu_item_id"], Decimal(i["quantity"]))
+        for i in order["items"]
+        if i["menu_item_id"] is not None and order["status"] != "cancelled"
+    ]
+    usage = await menu.ingredient_usage(session, sold)
+    await inventory.set_sale_usage(session, order_id, order["placed_at"], usage)
 
 
 @jobs.job("replay_orders")

@@ -3,16 +3,21 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
 
-from app import crud
+from app import crud, jobs
 from app.api import Limit, Page, etag, if_match
 from app.auth.service import TenantSession
-from app.inventory.models import Ingredient, IngredientPrice, Supplier
+from app.inventory import service
+from app.inventory.models import Ingredient, IngredientPrice, StockMovement, Supplier
 from app.inventory.schemas import (
+    CountsIn,
     IngredientCreate,
     IngredientOut,
     IngredientUpdate,
+    MovementOut,
+    MovementsIn,
     PriceCreate,
     PriceOut,
+    StockLevelOut,
     SupplierCreate,
     SupplierOut,
     SupplierUpdate,
@@ -90,6 +95,8 @@ async def update_ingredient(
 ) -> Any:
     values = body.model_dump(exclude_unset=True)
     row = await crud.update_versioned(session, Ingredient, ingredient_id, version, values)
+    if "reorder_point" in values:  # a new reorder point can cross the stock either way
+        await jobs.enqueue(session, "check_stock", {"ingredient_ids": [str(ingredient_id)]})
     response.headers["ETag"] = etag(row.version)
     return row
 
@@ -108,3 +115,36 @@ async def list_prices(
     await crud.get_or_404(session, Ingredient, ingredient_id)
     where = IngredientPrice.ingredient_id == ingredient_id
     return await crud.page(session, IngredientPrice, cursor, limit, where)
+
+
+@router.get("/stock", response_model=list[StockLevelOut])
+async def list_stock(session: TenantSession) -> Any:
+    """On hand for every ingredient, by name, with status ok / low / out / untracked."""
+    # ponytail: unpaginated; a kitchen stocks ~100 ingredients. Page it if that stops being true.
+    return await service.stock_levels(session)
+
+
+@router.post("/stock/movements", response_model=list[MovementOut])
+async def record_stock_movements(body: MovementsIn, session: TenantSession) -> Any:
+    """Append a batch of movements. Idempotent by each movement's id: resending a batch
+    (an offline phone retrying) returns the stored rows and adds nothing."""
+    return await service.record_movements(session, [m.model_dump() for m in body.movements])
+
+
+@router.post("/stock/counts", response_model=list[MovementOut])
+async def record_stock_counts(body: CountsIn, session: TenantSession) -> Any:
+    """Record shelf counts. The server turns each into a correction (delta) against what it
+    had on hand at the count's time. Idempotent by id."""
+    return await service.record_counts(session, [c.model_dump() for c in body.counts])
+
+
+@router.get("/stock/movements", response_model=Page[MovementOut])
+async def list_stock_movements(
+    session: TenantSession,
+    ingredient_id: UUID | None = None,
+    cursor: UUID | None = None,
+    limit: Limit = 50,
+) -> Any:
+    """Movement history, oldest first, optionally for one ingredient."""
+    where = [] if ingredient_id is None else [StockMovement.ingredient_id == ingredient_id]
+    return await crud.page(session, StockMovement, cursor, limit, *where)

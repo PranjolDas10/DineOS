@@ -743,6 +743,222 @@
         }
       }
     },
+    "/v1/stock": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "List Stock",
+        "description": "On hand for every ingredient, by name, with status ok / low / out / untracked.",
+        "operationId": "list_stock",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StockLevelOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Stock"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/stock/movements": {
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Record Stock Movements",
+        "description": "Append a batch of movements. Idempotent by each movement's id: resending a batch\n(an offline phone retrying) returns the stored rows and adds nothing.",
+        "operationId": "record_stock_movements",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovementsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MovementOut"
+                  },
+                  "title": "Response Record Stock Movements"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "List Stock Movements",
+        "description": "Movement history, oldest first, optionally for one ingredient.",
+        "operationId": "list_stock_movements",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ingredient_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ingredient Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_MovementOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/stock/counts": {
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Record Stock Counts",
+        "description": "Record shelf counts. The server turns each into a correction (delta) against what it\nhad on hand at the count's time. Idempotent by id.",
+        "operationId": "record_stock_counts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MovementOut"
+                  },
+                  "type": "array",
+                  "title": "Response Record Stock Counts"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/recipes": {
       "post": {
         "tags": [
@@ -3799,6 +4015,76 @@
         ],
         "title": "CostDriver"
       },
+      "CountIn": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "ingredient_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ingredient Id"
+          },
+          "counted_qty": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Counted Qty",
+            "description": "In the ingredient's base unit"
+          },
+          "counted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Counted At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ingredient_id",
+          "counted_qty",
+          "counted_at"
+        ],
+        "title": "CountIn"
+      },
+      "CountsIn": {
+        "properties": {
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/CountIn"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Counts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "counts"
+        ],
+        "title": "CountsIn"
+      },
       "DayProfit": {
         "properties": {
           "revenue_cents": {
@@ -4395,6 +4681,46 @@
               }
             ],
             "title": "Default Supplier Id"
+          },
+          "par_level": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0.0
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "description": "In the ingredient's base unit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Par Level"
+          },
+          "reorder_point": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0.0
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "description": "In the ingredient's base unit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reorder Point"
           }
         },
         "type": "object",
@@ -4430,6 +4756,28 @@
             ],
             "title": "Default Supplier Id"
           },
+          "par_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Par Level"
+          },
+          "reorder_point": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reorder Point"
+          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -4451,6 +4799,8 @@
           "name",
           "base_unit",
           "default_supplier_id",
+          "par_level",
+          "reorder_point",
           "version",
           "created_at",
           "updated_at"
@@ -4483,6 +4833,46 @@
               }
             ],
             "title": "Default Supplier Id"
+          },
+          "par_level": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0.0
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "description": "In the ingredient's base unit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Par Level"
+          },
+          "reorder_point": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0.0
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "description": "In the ingredient's base unit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reorder Point"
           }
         },
         "type": "object",
@@ -5183,6 +5573,172 @@
         "title": "MenuMatrix",
         "description": "Menu engineering: dishes by plates sold and margin per plate. The bars are the lines\nbetween the four kinds; null when nothing with a known cost sold in the period."
       },
+      "MovementIn": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "ingredient_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ingredient Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "receipt",
+              "waste",
+              "transfer"
+            ],
+            "title": "Kind"
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Delta",
+            "description": "Signed, in the base unit; waste is negative"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ingredient_id",
+          "kind",
+          "delta",
+          "occurred_at"
+        ],
+        "title": "MovementIn",
+        "description": "A stock change entered on a device. The client's UUIDv7 id makes a retried sync a no-op.\nCounts go to /v1/stock/counts and sale usage is posted by the server, so neither is here."
+      },
+      "MovementOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "ingredient_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ingredient Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "count_adjust",
+              "receipt",
+              "sale_usage",
+              "waste",
+              "transfer"
+            ],
+            "title": "Kind"
+          },
+          "delta": {
+            "type": "string",
+            "title": "Delta"
+          },
+          "counted_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counted Qty"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "ref_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref Id"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ingredient_id",
+          "kind",
+          "delta",
+          "counted_qty",
+          "occurred_at",
+          "ref_id",
+          "note",
+          "created_at"
+        ],
+        "title": "MovementOut"
+      },
+      "MovementsIn": {
+        "properties": {
+          "movements": {
+            "items": {
+              "$ref": "#/components/schemas/MovementIn"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Movements"
+          }
+        },
+        "type": "object",
+        "required": [
+          "movements"
+        ],
+        "title": "MovementsIn"
+      },
       "OrderDetail": {
         "properties": {
           "id": {
@@ -5454,6 +6010,35 @@
           "next_cursor"
         ],
         "title": "Page[MenuItemOut]"
+      },
+      "Page_MovementOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MovementOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[MovementOut]"
       },
       "Page_PriceOut_": {
         "properties": {
@@ -6790,6 +7375,90 @@
         },
         "type": "object",
         "title": "StaffUpdate"
+      },
+      "StockLevelOut": {
+        "properties": {
+          "ingredient_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ingredient Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "base_unit": {
+            "$ref": "#/components/schemas/BaseUnit"
+          },
+          "on_hand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Hand",
+            "description": "null = never counted or moved"
+          },
+          "par_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Par Level"
+          },
+          "reorder_point": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reorder Point"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "low",
+              "out",
+              "untracked"
+            ],
+            "title": "Status"
+          },
+          "counted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ingredient_id",
+          "name",
+          "base_unit",
+          "on_hand",
+          "par_level",
+          "reorder_point",
+          "status",
+          "counted_at"
+        ],
+        "title": "StockLevelOut"
       },
       "SupplierCreate": {
         "properties": {
