@@ -131,7 +131,17 @@ async def test_adapter_signs_a_jwt_caches_the_token_and_maps_errors(
     push_on: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     token_requests: list[dict[str, str]] = []
-    send_status = iter([200, 200, 404, 400, 503])
+    unregistered = {"error": {"status": "NOT_FOUND", "details": [{"errorCode": "UNREGISTERED"}]}}
+    replies = iter(
+        [
+            (200, {}),
+            (200, {}),
+            (404, unregistered),
+            (404, {"error": {"status": "NOT_FOUND"}}),
+            (400, {}),
+            (503, {}),
+        ]
+    )
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url == fcm.TOKEN_URL:
@@ -140,7 +150,8 @@ async def test_adapter_signs_a_jwt_caches_the_token_and_maps_errors(
             return httpx.Response(200, json={"access_token": "at-1", "expires_in": 3600})
         assert request.url == "https://fcm.googleapis.com/v1/projects/dineos-test/messages:send"
         assert request.headers["Authorization"] == "Bearer at-1"
-        return httpx.Response(next(send_status), json={})
+        status, body = next(replies)
+        return httpx.Response(status, json=body)
 
     monkeypatch.setattr(
         fcm, "_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -149,6 +160,7 @@ async def test_adapter_signs_a_jwt_caches_the_token_and_maps_errors(
     assert await fcm.send(message) == "sent"
     assert await fcm.send(message) == "sent"
     assert await fcm.send(message) == "unregistered"
+    assert await fcm.send(message) == "rejected"  # a 404 without UNREGISTERED: wrong project
     assert await fcm.send(message) == "rejected"
     with pytest.raises(httpx.HTTPStatusError):  # 5xx raises so the job queue retries
         await fcm.send(message)

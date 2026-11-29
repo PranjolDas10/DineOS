@@ -99,11 +99,13 @@ async def send(message: dict[str, Any]) -> Outcome:
             json={"message": message},
             headers={"Authorization": f"Bearer {token}"},
         )
-    if resp.status_code == 404:
+    # A 404 is a dead token only when FCM says UNREGISTERED: a wrong project id is also a 404,
+    # and treating that as dead would delete every device on the first alert.
+    if resp.status_code == 404 and "UNREGISTERED" in resp.text:
         return "unregistered"
     if resp.status_code == 401:  # token revoked early: drop it, the retry gets a new one
         _token = None
-    if resp.status_code in (400, 403):  # bad payload, or SENDER_ID_MISMATCH (wrong project)
+    if resp.status_code in (400, 403, 404):  # bad payload, wrong project, SENDER_ID_MISMATCH
         log.error("fcm rejected a message: %s %s", resp.status_code, resp.text[:500])
         return "rejected"
     resp.raise_for_status()
