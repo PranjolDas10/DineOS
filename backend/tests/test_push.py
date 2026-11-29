@@ -12,15 +12,14 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx import AsyncClient
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
 from app import jobs
 from app.alerts import service as alerts
 from app.auth.tokens import issue_access
-from app.config import MigrationSettings, settings
+from app.config import settings
 from app.db import SessionLocal, set_tenant
 from app.push import fcm
-from tests.conftest import MakeTenant
+from tests.conftest import MakeTenant, add_user
 
 pytestmark = pytest.mark.anyio
 
@@ -46,16 +45,7 @@ def push_on(monkeypatch: pytest.MonkeyPatch) -> None:
 async def owner(make_tenant: MakeTenant) -> tuple[UUID, dict[str, str]]:
     """A tenant with a real user row (devices reference users) and that user's bearer header."""
     tenant_id = await make_tenant()
-    engine = create_async_engine(MigrationSettings().migration_database_url)
-    async with engine.begin() as conn:
-        user_id = await conn.scalar(
-            text(
-                "INSERT INTO users (tenant_id, email, password_hash) VALUES (:t, :e, 'x')"
-                " RETURNING id"
-            ),
-            {"t": tenant_id, "e": f"push-{uuid.uuid4().hex[:8]}@example.com"},
-        )
-    await engine.dispose()
+    user_id = await add_user(tenant_id, f"push-{uuid.uuid4().hex[:8]}@example.com")
     return tenant_id, {"Authorization": f"Bearer {issue_access(user_id, tenant_id, 'owner')}"}
 
 

@@ -1,26 +1,62 @@
 from datetime import date, datetime
 from typing import Annotated, Any
-from zoneinfo import ZoneInfo
+from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Request, Response
-from pydantic import BaseModel, StringConstraints
+from pydantic import AfterValidator, BaseModel, StringConstraints
 from sqlalchemy import text
 
 from app import ratelimit
 from app.api import Problem
 from app.auth import service
+from app.checklists import service as checklists
+from app.config import settings
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
+Email = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$"
+    ),
+]
+# Upper bound so a huge body can't make argon2 burn CPU (cheap DoS).
+Password = Annotated[str, StringConstraints(min_length=1, max_length=1024)]
+Secret = Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+def _zone(name: str) -> str:
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError("Unknown time zone; use an IANA name like America/New_York.") from None
+    return name
+
 
 class LoginIn(BaseModel):
-    email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=254)]
-    # Upper bound so a huge body can't make argon2 burn CPU (cheap DoS).
-    password: Annotated[str, StringConstraints(min_length=1, max_length=1024)]
+    email: Email
+    password: Password
+
+
+class SignupIn(BaseModel):
+    restaurant: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    ]
+    # Business days (labor cost, checklists, "today") are this zone's local days.
+    timezone: Annotated[str, AfterValidator(_zone)]
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")] = "USD"
+    email: Email
+    password: Password
 
 
 class RefreshIn(BaseModel):
-    refresh_token: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    refresh_token: Secret
+
+
+class SwitchIn(BaseModel):
+    refresh_token: Secret
+    tenant_id: UUID
 
 
 class TokenPair(BaseModel):
@@ -30,18 +66,49 @@ class TokenPair(BaseModel):
     expires_in: int
 
 
+def _limit_ip(request: Request) -> str:
+    # ponytail: request.client is the direct peer; behind a proxy use its X-Forwarded-For.
+    return request.client.host if request.client else "unknown"
+
+
+async def _limit_password_guess(request: Request, email: str) -> None:
+    # Both keys: one account can't be guessed at from many IPs, nor many accounts from one IP.
+    await ratelimit.check(ratelimit.LOGIN_IP, _limit_ip(request))
+    await ratelimit.check(ratelimit.LOGIN_ACCOUNT, email.lower())
+
+
 @router.post("/login", response_model=TokenPair)
 async def login(body: LoginIn, request: Request) -> Any:
-    # Both keys: one account can't be guessed at from many IPs, nor many accounts from one IP.
-    # ponytail: request.client is the direct peer; behind a proxy use its X-Forwarded-For.
-    await ratelimit.check(ratelimit.LOGIN_IP, request.client.host if request.client else "unknown")
-    await ratelimit.check(ratelimit.LOGIN_ACCOUNT, body.email.lower())
+    await _limit_password_guess(request, body.email)
     return await service.login(body.email, body.password)
+
+
+@router.post("/signup", response_model=TokenPair, status_code=201)
+async def signup(body: SignupIn, request: Request) -> Any:
+    """Create a restaurant and its owner account, signed in to it. An existing account (right
+    password) gets the new restaurant added instead. Starts with a closing checklist."""
+    # Same buckets as login: with an existing email this endpoint checks a password too.
+    await _limit_password_guess(request, body.email)
+    return await service.signup(
+        body.restaurant,
+        body.timezone,
+        body.currency,
+        body.email,
+        body.password,
+        on_create=checklists.create_default_template,
+    )
 
 
 @router.post("/refresh", response_model=TokenPair)
 async def refresh(body: RefreshIn) -> Any:
     return await service.refresh(body.refresh_token)
+
+
+@router.post("/switch", response_model=TokenPair)
+async def switch(body: SwitchIn) -> Any:
+    """Sign in to another restaurant you belong to. Uses up the refresh token like /refresh;
+    drop the old pair and keep the new one."""
+    return await service.switch(body.refresh_token, body.tenant_id)
 
 
 @router.post("/logout", status_code=204)
@@ -50,30 +117,154 @@ async def logout(body: RefreshIn) -> Response:
     return Response(status_code=204)
 
 
+class Membership(BaseModel):
+    tenant_id: UUID
+    restaurant: str
+    role: service.Role
+
+
 class Me(BaseModel):
     restaurant: str
     timezone: str
+    currency: str
     # The restaurant's local date: "the last 7 days" must not depend on where a server runs.
     today: date
     email: str | None
+    user_id: UUID
+    tenant_id: UUID
+    role: service.Role
+    # Every restaurant this account can switch to, the current one included.
+    memberships: list[Membership]
 
 
 @router.get("/me", response_model=Me)
 async def me(session: service.TenantSession, claims: service.Claims) -> Any:
-    """Who is signed in, and the restaurant's clock. RLS limits both queries to the caller's
-    tenant, so neither needs a tenant filter."""
-    tenant = (await session.execute(text("SELECT name, timezone FROM tenants"))).one_or_none()
-    email = await session.scalar(
-        text("SELECT email FROM users WHERE id = :id"), {"id": claims["sub"]}
-    )
-    if tenant is None:
-        # A token can outlive its restaurant (tenant deleted). Say "sign in again",
+    """Who is signed in, the restaurant's clock, and the restaurants to switch between. RLS
+    limits the first two queries to the caller's tenant, so neither needs a tenant filter."""
+    tenant = (
+        await session.execute(text("SELECT name, timezone, currency FROM tenants"))
+    ).one_or_none()
+    user_id = UUID(claims["sub"])
+    email = await session.scalar(text("SELECT email FROM users WHERE id = :id"), {"id": user_id})
+    if tenant is None or email is None:
+        # A token can outlive its restaurant or the membership. Say "sign in again",
         # not 500, so the web app drops the session instead of failing every page.
         raise Problem(401, "This account no longer exists.", {"WWW-Authenticate": "Bearer"})
-    name, timezone = tenant
+    name, timezone, currency = tenant
     return {
         "restaurant": name,
         "timezone": timezone,
+        "currency": currency,
         "today": datetime.now(ZoneInfo(timezone)).date(),
         "email": email,
+        "user_id": user_id,
+        "tenant_id": claims["tid"],
+        "role": claims["role"],
+        "memberships": [m._mapping for m in await service.memberships(session, user_id)],
     }
+
+
+# --- Team (members and invites) ---
+
+
+class MemberOut(BaseModel):
+    user_id: UUID
+    email: str
+    role: service.Role
+    created_at: datetime
+
+
+class RoleIn(BaseModel):
+    role: service.Role
+
+
+@router.get("/members", response_model=list[MemberOut], dependencies=[service.Managers])
+async def list_members(session: service.TenantSession) -> Any:
+    return await service.members(session)
+
+
+@router.patch("/members/{user_id}", status_code=204, dependencies=[service.Owners])
+async def set_member_role(
+    user_id: UUID, body: RoleIn, session: service.TenantSession, claims: service.Claims
+) -> Response:
+    await service.set_role(session, UUID(claims["sub"]), user_id, body.role)
+    return Response(status_code=204)
+
+
+@router.delete("/members/{user_id}", status_code=204, dependencies=[service.Owners])
+async def remove_member(
+    user_id: UUID, session: service.TenantSession, claims: service.Claims
+) -> Response:
+    await service.remove_member(session, UUID(claims["sub"]), user_id)
+    return Response(status_code=204)
+
+
+class InviteIn(BaseModel):
+    email: Email
+    role: service.Role = "staff"
+
+
+class InviteOut(BaseModel):
+    id: UUID
+    email: str
+    role: service.Role
+    expires_at: datetime
+    created_at: datetime
+
+
+class InviteCreated(InviteOut):
+    token: str
+    # Share it any way (text, WhatsApp): DineOS sends no email.
+    url: str
+
+
+@router.post(
+    "/invites", response_model=InviteCreated, status_code=201, dependencies=[service.Managers]
+)
+async def create_invite(
+    body: InviteIn, session: service.TenantSession, claims: service.Claims
+) -> Any:
+    """The link is shown once: only its hash is stored. Valid for 7 days, works once."""
+    invite = await service.create_invite(session, claims["role"], body.email, body.role)
+    return {**invite, "url": f"{settings.web_url.rstrip('/')}/invite/{invite['token']}"}
+
+
+@router.get("/invites", response_model=list[InviteOut], dependencies=[service.Managers])
+async def list_invites(session: service.TenantSession) -> Any:
+    """Pending only: not accepted, not revoked, not expired."""
+    return await service.pending_invites(session)
+
+
+@router.delete("/invites/{invite_id}", status_code=204, dependencies=[service.Managers])
+async def revoke_invite(invite_id: UUID, session: service.TenantSession) -> Response:
+    await service.revoke_invite(session, invite_id)
+    return Response(status_code=204)
+
+
+class InviteTokenIn(BaseModel):
+    # In the body, not the URL path, so the token stays out of access logs.
+    token: Secret
+
+
+class InvitePreview(BaseModel):
+    restaurant: str
+    email: str
+    role: service.Role
+    # True: sign in with that account's password to join. False: choose a password.
+    account_exists: bool
+
+
+class AcceptIn(InviteTokenIn):
+    password: Password
+
+
+@router.post("/invites/lookup", response_model=InvitePreview)
+async def lookup_invite(body: InviteTokenIn) -> Any:
+    return await service.lookup_invite(body.token)
+
+
+@router.post("/invites/accept", response_model=TokenPair)
+async def accept_invite(body: AcceptIn, request: Request) -> Any:
+    """Join the restaurant and get signed in to it."""
+    await ratelimit.check(ratelimit.LOGIN_IP, _limit_ip(request))
+    return await service.accept_invite(body.token, body.password)

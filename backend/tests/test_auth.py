@@ -6,12 +6,10 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.auth.service import hash_password
-from app.config import MigrationSettings, settings
-from tests.conftest import MakeTenant, auth_headers
+from app.config import settings
+from tests.conftest import MakeTenant, add_user, auth_headers
 
 pytestmark = pytest.mark.anyio
 PASSWORD = "correct horse battery staple"
@@ -20,14 +18,8 @@ PASSWORD = "correct horse battery staple"
 @pytest.fixture
 async def owner_email(make_tenant: MakeTenant) -> str:
     """An owner account in a fresh tenant (created as the owner DB role, like the CLI does)."""
-    tenant_id, email = await make_tenant(), f"owner-{uuid.uuid4().hex[:8]}@example.com"
-    engine = create_async_engine(MigrationSettings().migration_database_url)
-    async with engine.begin() as conn:
-        await conn.execute(
-            text("INSERT INTO users (tenant_id, email, password_hash) VALUES (:t, :e, :h)"),
-            {"t": tenant_id, "e": email, "h": hash_password(PASSWORD)},
-        )
-    await engine.dispose()
+    email = f"owner-{uuid.uuid4().hex[:8]}@example.com"
+    await add_user(await make_tenant(), email, hash_password(PASSWORD))
     return email
 
 

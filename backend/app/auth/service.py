@@ -1,11 +1,16 @@
-"""Public interface of the auth module: login/refresh/logout and the request dependencies
-every other module uses to get a tenant-scoped session."""
+"""Public interface of the auth module: accounts, the restaurants a user belongs to
+(memberships), sessions (login, refresh, switch, logout), invites, and the request dependencies
+every other module uses to get a tenant-scoped session and to check the caller's role.
+
+A user is one global identity (email + password). Each membership gives them a role in one
+restaurant. An access token is always scoped to one restaurant (tid) with the role held there,
+so every other module keeps working on "one tenant per request" with RLS."""
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator
-from datetime import UTC, datetime
-from typing import Annotated, Any
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import jwt
@@ -13,7 +18,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import text
+from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import ratelimit
@@ -22,11 +27,17 @@ from app.auth.tokens import (
     ACCESS_TTL,
     REFRESH_TTL,
     decode_access,
-    hash_refresh,
+    hash_secret,
     issue_access,
-    new_refresh,
+    new_secret,
 )
 from app.db import SessionLocal, set_tenant
+
+Role = Literal["owner", "manager", "staff"]
+# Who may see money (profit, costs, prices, sales, wages) and run the restaurant's settings.
+MANAGERS: tuple[Role, ...] = ("owner", "manager")
+INVITE_TTL = timedelta(days=7)
+MIN_PASSWORD = 8
 
 _hasher = PasswordHasher()  # argon2id with the library's OWASP-aligned defaults
 # Verified against when the email is unknown, so both paths take the same time
@@ -34,6 +45,10 @@ _hasher = PasswordHasher()  # argon2id with the library's OWASP-aligned defaults
 _DUMMY_HASH = _hasher.hash("not-a-real-password")
 _UNAUTHORIZED = {"WWW-Authenticate": "Bearer"}
 _bearer = HTTPBearer(auto_error=False)
+
+
+def _invite_gone() -> Problem:
+    return Problem(410, "This invite link was already used, revoked or has expired.")
 
 
 def hash_password(password: str) -> str:
@@ -47,59 +62,166 @@ def _verify(password_hash: str, password: str) -> bool:
         return False
 
 
+async def _password_ok(password_hash: str | None, password: str) -> bool:
+    # argon2 is deliberately slow (~50 ms of CPU). Off the event loop, so other requests
+    # keep being served while one login hashes.
+    ok = await asyncio.to_thread(_verify, password_hash or _DUMMY_HASH, password)
+    return ok and password_hash is not None
+
+
+async def _user_by_email(session: AsyncSession, email: str) -> Row[Any] | None:
+    return (
+        await session.execute(text("SELECT * FROM auth_user_by_email(:e)"), {"e": email})
+    ).one_or_none()
+
+
+async def _new_user(session: AsyncSession, email: str, password: str) -> UUID:
+    if len(password) < MIN_PASSWORD:
+        raise Problem(422, f"Use a password of at least {MIN_PASSWORD} characters.")
+    password_hash = await asyncio.to_thread(hash_password, password)
+    user_id: UUID = await session.scalar(
+        text("SELECT auth_create_user(:e, :h)"), {"e": email, "h": password_hash}
+    )
+    return user_id
+
+
+async def memberships(session: AsyncSession, user_id: UUID) -> Sequence[Row[Any]]:
+    """Every restaurant the user belongs to (tenant_id, role, restaurant), oldest first.
+    Crosses tenants, so it goes through the SECURITY DEFINER function."""
+    rows = await session.execute(text("SELECT * FROM auth_memberships(:u)"), {"u": user_id})
+    return rows.all()
+
+
 async def login(email: str, password: str) -> dict[str, Any]:
+    """Signs in to the user's oldest restaurant; the app switches from there."""
     async with SessionLocal() as session, session.begin():
-        row = (
-            await session.execute(text("SELECT * FROM auth_user_by_email(:e)"), {"e": email})
-        ).one_or_none()
-        # argon2 is deliberately slow (~50 ms of CPU). Off the event loop, so other requests
-        # keep being served while one login hashes.
-        ok = await asyncio.to_thread(_verify, row.password_hash if row else _DUMMY_HASH, password)
-        if row is None or not ok:
+        user = await _user_by_email(session, email)
+        if not await _password_ok(user.password_hash if user else None, password) or not user:
             raise Problem(401, "Wrong email or password.", _UNAUTHORIZED)
-        await set_tenant(session, row.tenant_id)
-        return await _issue_pair(session, row.id, row.tenant_id, row.role, family_id=uuid.uuid4())
+        joined = await memberships(session, user.id)
+        if not joined:
+            raise Problem(403, "This account isn't part of any restaurant any more.")
+        await set_tenant(session, joined[0].tenant_id)
+        return await _issue_pair(session, user.id, joined[0].tenant_id, joined[0].role)
+
+
+OnCreate = Callable[[AsyncSession], Awaitable[None]]
+
+
+async def signup(
+    restaurant: str,
+    timezone: str,
+    currency: str,
+    email: str,
+    password: str,
+    on_create: OnCreate,
+) -> dict[str, Any]:
+    """Create a restaurant with the caller as its owner, in one transaction: either the
+    restaurant, the account, the membership and the defaults (on_create, run inside the new
+    tenant) all exist afterwards, or none do. An existing account adds a restaurant to itself
+    by giving its password."""
+    async with SessionLocal() as session, session.begin():
+        user = await _user_by_email(session, email)
+        if user is None:
+            user_id = await _new_user(session, email, password)
+        elif await _password_ok(user.password_hash, password):
+            user_id = user.id
+        else:
+            raise Problem(
+                409,
+                "An account with this email already exists. Sign in, or enter its password"
+                " to add a restaurant to it.",
+            )
+        tenant_id: UUID = await session.scalar(
+            text("SELECT auth_create_tenant(:n, :tz, :c)"),
+            {"n": restaurant, "tz": timezone, "c": currency},
+        )
+        await set_tenant(session, tenant_id)
+        await session.execute(
+            text("INSERT INTO memberships (user_id, role) VALUES (:u, 'owner')"), {"u": user_id}
+        )
+        await on_create(session)
+        return await _issue_pair(session, user_id, tenant_id, "owner")
+
+
+async def _claim(session: AsyncSession, token: str) -> Row[Any] | None:
+    """Use a refresh token once and return its row, or None if it is unknown, expired, revoked
+    or already used. Presenting a used one means it was copied, so the whole family (every token
+    from that sign-in) is revoked: the caller must commit before it fails the request."""
+    row = (
+        await session.execute(
+            text("SELECT * FROM auth_refresh_token(:h)"), {"h": hash_secret(token)}
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    await set_tenant(session, row.tenant_id)
+    # Atomic claim. Two concurrent refreshes with one token: the second waits on the
+    # row lock, re-checks WHERE, matches nothing, and is treated as reuse.
+    claimed = await session.scalar(
+        text(
+            "UPDATE refresh_tokens SET used_at = now() WHERE id = :id"
+            " AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()"
+            " RETURNING id"
+        ),
+        {"id": row.id},
+    )
+    if claimed is not None:
+        return row
+    reused = await session.scalar(
+        text(
+            "SELECT used_at IS NOT NULL AND revoked_at IS NULL FROM refresh_tokens WHERE id = :id"
+        ),
+        {"id": row.id},
+    )
+    if reused:
+        await _revoke_family(session, row.family_id)
+    return None
+
+
+def _bad_refresh() -> Problem:
+    return Problem(401, "Refresh token expired, revoked or already used.", _UNAUTHORIZED)
 
 
 async def refresh(token: str) -> dict[str, Any]:
-    """Rotate: each refresh token works once. Presenting a used one means it was copied,
-    so the whole family (every token from that login) is revoked."""
+    """Rotate: each refresh token works once. The role is re-read, so a role change reaches
+    the next access token."""
     async with SessionLocal() as session:
         async with session.begin():
-            row = (
-                await session.execute(
-                    text("SELECT * FROM auth_refresh_token(:h)"), {"h": hash_refresh(token)}
-                )
-            ).one_or_none()
-            if row is None:
-                raise Problem(401, "Invalid refresh token.", _UNAUTHORIZED)
-            await set_tenant(session, row.tenant_id)
-            # Atomic claim. Two concurrent refreshes with one token: the second waits on the
-            # row lock, re-checks WHERE, matches nothing, and is treated as reuse.
-            claimed = await session.scalar(
-                text(
-                    "UPDATE refresh_tokens SET used_at = now() WHERE id = :id"
-                    " AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()"
-                    " RETURNING id"
-                ),
-                {"id": row.id},
-            )
-            if claimed is not None:
+            row = await _claim(session, token)
+            if row is not None:
                 role = await session.scalar(
-                    text("SELECT role FROM users WHERE id = :u"), {"u": row.user_id}
+                    text("SELECT role FROM memberships WHERE user_id = :u"), {"u": row.user_id}
                 )
                 return await _issue_pair(session, row.user_id, row.tenant_id, role, row.family_id)
-            reused = await session.scalar(
-                text(
-                    "SELECT used_at IS NOT NULL AND revoked_at IS NULL"
-                    " FROM refresh_tokens WHERE id = :id"
-                ),
-                {"id": row.id},
-            )
-            if reused:
+        # Committed above: a reuse revocation must persist even though this request fails.
+        raise _bad_refresh()
+
+
+async def switch(token: str, tenant_id: UUID) -> dict[str, Any]:
+    """Trade this sign-in's refresh token for a session in another restaurant the user belongs
+    to. The token is used up like a refresh (so reuse detection still applies), its family is
+    ended, and a new family starts in the target restaurant: families never span tenants, so
+    revoking one always stays inside one RLS scope."""
+    async with SessionLocal() as session:
+        async with session.begin():
+            row = await _claim(session, token)
+            if row is not None:
+                target = next(
+                    (
+                        m
+                        for m in await memberships(session, row.user_id)
+                        if m.tenant_id == tenant_id
+                    ),
+                    None,
+                )
+                if target is None:
+                    # Raised inside the transaction: the claim rolls back, the token still works.
+                    raise Problem(403, "You're not a member of that restaurant.")
                 await _revoke_family(session, row.family_id)
-        # Committed above: the revocation must persist even though this request fails.
-        raise Problem(401, "Refresh token expired, revoked or already used.", _UNAUTHORIZED)
+                await set_tenant(session, tenant_id)
+                return await _issue_pair(session, row.user_id, tenant_id, target.role)
+        raise _bad_refresh()
 
 
 async def logout(token: str) -> None:
@@ -107,7 +229,7 @@ async def logout(token: str) -> None:
     async with SessionLocal() as session, session.begin():
         row = (
             await session.execute(
-                text("SELECT * FROM auth_refresh_token(:h)"), {"h": hash_refresh(token)}
+                text("SELECT * FROM auth_refresh_token(:h)"), {"h": hash_secret(token)}
             )
         ).one_or_none()
         if row is not None:
@@ -126,15 +248,25 @@ async def _revoke_family(session: AsyncSession, family_id: UUID) -> None:
 
 
 async def _issue_pair(
-    session: AsyncSession, user_id: UUID, tenant_id: UUID, role: str, family_id: UUID
+    session: AsyncSession,
+    user_id: UUID,
+    tenant_id: UUID,
+    role: str,
+    family_id: UUID | None = None,
 ) -> dict[str, Any]:
-    token, token_hash = new_refresh()
+    """Needs the session scoped to tenant_id. No family_id = a new sign-in."""
+    token, token_hash = new_secret()
     await session.execute(
         text(
             "INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at)"
             " VALUES (:u, :f, :h, :e)"
         ),
-        {"u": user_id, "f": family_id, "h": token_hash, "e": datetime.now(UTC) + REFRESH_TTL},
+        {
+            "u": user_id,
+            "f": family_id or uuid.uuid4(),
+            "h": token_hash,
+            "e": datetime.now(UTC) + REFRESH_TTL,
+        },
     )
     return {
         "access_token": issue_access(user_id, tenant_id, role),
@@ -142,6 +274,174 @@ async def _issue_pair(
         "token_type": "bearer",
         "expires_in": int(ACCESS_TTL.total_seconds()),
     }
+
+
+# --- Team: members and invites (all inside the caller's tenant) ---
+
+
+async def members(session: AsyncSession) -> list[dict[str, Any]]:
+    rows = await session.execute(
+        text(
+            "SELECT u.id AS user_id, u.email, m.role, m.created_at"
+            " FROM memberships m JOIN users u ON u.id = m.user_id ORDER BY m.created_at, u.id"
+        )
+    )
+    return [dict(row._mapping) for row in rows]
+
+
+async def set_role(session: AsyncSession, caller: UUID, user_id: UUID, role: Role) -> None:
+    """Last write wins (no version column): one owner edits a handful of rows."""
+    if user_id == caller:
+        raise Problem(409, "You can't change your own role.")
+    found = await session.scalar(
+        text("UPDATE memberships SET role = :r WHERE user_id = :u RETURNING user_id"),
+        {"r": role, "u": user_id},
+    )
+    if found is None:
+        raise Problem(404, "Member not found.")
+
+
+async def remove_member(session: AsyncSession, caller: UUID, user_id: UUID) -> None:
+    """Their sessions and phones in this restaurant go with them (FK cascade); an access token
+    they already hold lasts until it expires (ACCESS_TTL)."""
+    if user_id == caller:
+        raise Problem(409, "You can't remove yourself.")
+    found = await session.scalar(
+        text("DELETE FROM memberships WHERE user_id = :u RETURNING user_id"), {"u": user_id}
+    )
+    if found is None:
+        raise Problem(404, "Member not found.")
+
+
+async def user_ids_with_role(session: AsyncSession, roles: Sequence[str]) -> list[UUID]:
+    rows = await session.scalars(
+        text("SELECT user_id FROM memberships WHERE role = ANY(:r)"), {"r": list(roles)}
+    )
+    return list(rows)
+
+
+_INVITE_COLUMNS = "id, email, role, expires_at, created_at"
+
+
+async def create_invite(
+    session: AsyncSession, caller_role: str, email: str, role: Role
+) -> dict[str, Any]:
+    """A single-use link. Only its hash is stored, so the token is returned once, here.
+    A new invite for the same email replaces the pending one."""
+    if role == "owner" and caller_role != "owner":
+        raise Problem(403, "Only an owner can invite another owner.")
+    member = await session.scalar(
+        text(
+            "SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id"
+            " WHERE lower(u.email) = lower(:e)"
+        ),
+        {"e": email},
+    )
+    if member:
+        raise Problem(409, "This person is already on the team.")
+    await session.execute(
+        text(
+            "UPDATE invites SET revoked_at = now() WHERE lower(email) = lower(:e)"
+            " AND accepted_at IS NULL AND revoked_at IS NULL"
+        ),
+        {"e": email},
+    )
+    token, token_hash = new_secret()
+    row = (
+        await session.execute(
+            text(
+                "INSERT INTO invites (email, role, token_hash, expires_at)"
+                f" VALUES (:e, :r, :h, :x) RETURNING {_INVITE_COLUMNS}"
+            ),
+            {"e": email, "r": role, "h": token_hash, "x": datetime.now(UTC) + INVITE_TTL},
+        )
+    ).one()
+    return {**row._mapping, "token": token}
+
+
+async def pending_invites(session: AsyncSession) -> list[dict[str, Any]]:
+    rows = await session.execute(
+        text(
+            f"SELECT {_INVITE_COLUMNS} FROM invites WHERE accepted_at IS NULL"
+            " AND revoked_at IS NULL AND expires_at > now() ORDER BY id DESC"
+        )
+    )
+    return [dict(row._mapping) for row in rows]
+
+
+async def revoke_invite(session: AsyncSession, invite_id: UUID) -> None:
+    """Idempotent: revoking twice keeps the first time."""
+    found = await session.scalar(
+        text(
+            "UPDATE invites SET revoked_at = coalesce(revoked_at, now()) WHERE id = :id"
+            " RETURNING id"
+        ),
+        {"id": invite_id},
+    )
+    if found is None:
+        raise Problem(404, "Invite not found.")
+
+
+async def _invite(session: AsyncSession, token: str) -> Row[Any]:
+    row = (
+        await session.execute(text("SELECT * FROM auth_invite(:h)"), {"h": hash_secret(token)})
+    ).one_or_none()
+    if row is None or not row.pending:
+        raise _invite_gone()
+    return row
+
+
+async def lookup_invite(token: str) -> dict[str, Any]:
+    """What the accept page shows before the person commits."""
+    async with SessionLocal() as session, session.begin():
+        invite = await _invite(session, token)
+        account = await _user_by_email(session, invite.email)
+        return {
+            "restaurant": invite.restaurant,
+            "email": invite.email,
+            "role": invite.role,
+            "account_exists": account is not None,
+        }
+
+
+async def accept_invite(token: str, password: str) -> dict[str, Any]:
+    """Join the restaurant: an existing account proves itself with its password, a new email
+    gets an account with this password. The invite is claimed atomically, so a link works once
+    even when two people press accept at the same moment."""
+    async with SessionLocal() as session, session.begin():
+        invite = await _invite(session, token)
+        user = await _user_by_email(session, invite.email)
+        if user is None:
+            user_id = await _new_user(session, invite.email, password)
+        elif await _password_ok(user.password_hash, password):
+            user_id = user.id
+        else:
+            raise Problem(401, "Wrong password for this account.", _UNAUTHORIZED)
+        await set_tenant(session, invite.tenant_id)
+        claimed = await session.scalar(
+            text(
+                "UPDATE invites SET accepted_at = now() WHERE id = :id AND accepted_at IS NULL"
+                " AND revoked_at IS NULL AND expires_at > now() RETURNING id"
+            ),
+            {"id": invite.id},
+        )
+        if claimed is None:
+            raise _invite_gone()  # rolls back a just-created account too
+        # Already a member (invited twice, or joined another way): keep the role they have.
+        await session.execute(
+            text(
+                "INSERT INTO memberships (user_id, role) VALUES (:u, :r)"
+                " ON CONFLICT (tenant_id, user_id) DO NOTHING"
+            ),
+            {"u": user_id, "r": invite.role},
+        )
+        role = await session.scalar(
+            text("SELECT role FROM memberships WHERE user_id = :u"), {"u": user_id}
+        )
+        return await _issue_pair(session, user_id, invite.tenant_id, role)
+
+
+# --- Request dependencies ---
 
 
 def current_claims(
@@ -156,6 +456,23 @@ def current_claims(
 
 
 Claims = Annotated[dict[str, Any], Depends(current_claims)]
+
+
+def require_manager(claims: Claims) -> None:
+    """Owner or manager. The role comes from the access token, so a demotion takes effect
+    within ACCESS_TTL, at the next refresh."""
+    if claims["role"] not in MANAGERS:
+        raise Problem(403, "Only an owner or manager can do this.")
+
+
+def require_owner(claims: Claims) -> None:
+    if claims["role"] != "owner":
+        raise Problem(403, "Only an owner can do this.")
+
+
+# Use as `dependencies=[Managers]` on a router or route.
+Managers = Depends(require_manager)
+Owners = Depends(require_owner)
 
 
 async def tenant_session(claims: Claims) -> AsyncIterator[AsyncSession]:

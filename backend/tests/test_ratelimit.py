@@ -7,14 +7,11 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 from redis.exceptions import ConnectionError as RedisConnectionError
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
 from app import ratelimit
 from app.api import Problem
 from app.auth.service import hash_password
-from app.config import MigrationSettings
-from tests.conftest import MakeTenant, auth_headers
+from tests.conftest import MakeTenant, add_user, auth_headers
 
 pytestmark = pytest.mark.anyio
 
@@ -36,13 +33,7 @@ async def test_login_locks_out_an_account_after_five_tries(
     client: AsyncClient, make_tenant: MakeTenant
 ) -> None:
     tenant_id, email = await make_tenant(), f"owner-{uuid.uuid4().hex[:8]}@example.com"
-    owner = create_async_engine(MigrationSettings().migration_database_url)
-    async with owner.begin() as conn:
-        await conn.execute(
-            text("INSERT INTO users (tenant_id, email, password_hash) VALUES (:t, :e, :h)"),
-            {"t": tenant_id, "e": email, "h": hash_password("right-password")},
-        )
-    await owner.dispose()
+    await add_user(tenant_id, email, hash_password("right-password"))
 
     async def login(password: str, who: str = email) -> Any:
         return await client.post("/v1/auth/login", json={"email": who, "password": password})

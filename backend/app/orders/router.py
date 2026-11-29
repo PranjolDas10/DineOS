@@ -9,11 +9,12 @@ from sqlalchemy import select
 
 from app import crud, jobs, storage
 from app.api import Limit, Page, Problem, etag
-from app.auth.service import Claims, TenantSession
+from app.auth.service import Claims, Managers, TenantSession
 from app.orders import service
 from app.orders.models import Order, OrderItem, SalesImport
 
-router = APIRouter(prefix="/v1", tags=["orders"])
+# Money (costs, sales, wages): owners and managers only.
+router = APIRouter(prefix="/v1", tags=["orders"], dependencies=[Managers])
 
 
 class UploadUrlOut(BaseModel):

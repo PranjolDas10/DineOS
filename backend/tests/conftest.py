@@ -45,21 +45,12 @@ async def client(_dispose_pool: None) -> AsyncIterator[AsyncClient]:
 
 
 @pytest.fixture
-async def make_tenant(_dispose_pool: None) -> AsyncIterator[MakeTenant]:
-    """Create tenants as the owner role (the app role can't); delete them and their rows after."""
-    owner = create_async_engine(MigrationSettings().migration_database_url)
+async def created_tenants(_dispose_pool: None) -> AsyncIterator[list[UUID]]:
+    """Tenants to delete after the test, with all their rows. make_tenant adds to it; a test
+    that creates tenants through the API (sign-up) appends their ids itself."""
     created: list[UUID] = []
-
-    async def make() -> UUID:
-        tenant_id = uuid.uuid4()
-        async with owner.begin() as conn:
-            await conn.execute(
-                text("INSERT INTO tenants (id, name) VALUES (:id, 'test')"), {"id": tenant_id}
-            )
-        created.append(tenant_id)
-        return tenant_id
-
-    yield make
+    yield created
+    owner = create_async_engine(MigrationSettings().migration_database_url)
     async with owner.begin() as conn:
         # Children before parents (FK order).
         for table in (
@@ -93,10 +84,56 @@ async def make_tenant(_dispose_pool: None) -> AsyncIterator[MakeTenant]:
             "ingredients",
             "suppliers",
             "refresh_tokens",
-            "users",
+            "invites",
+            "memberships",
         ):
             await conn.execute(
                 text(f"DELETE FROM {table} WHERE tenant_id = ANY(:ids)"), {"ids": created}
             )
         await conn.execute(text("DELETE FROM tenants WHERE id = ANY(:ids)"), {"ids": created})
+        # Users are global: drop the ones no restaurant has any more.
+        await conn.execute(
+            text(
+                "DELETE FROM users u WHERE NOT EXISTS"
+                " (SELECT 1 FROM memberships m WHERE m.user_id = u.id)"
+            )
+        )
     await owner.dispose()
+
+
+@pytest.fixture
+async def make_tenant(created_tenants: list[UUID]) -> MakeTenant:
+    """Create tenants as the owner role (the app role can't); deleted after the test."""
+    owner = create_async_engine(MigrationSettings().migration_database_url)
+
+    async def make() -> UUID:
+        tenant_id = uuid.uuid4()
+        async with owner.begin() as conn:
+            await conn.execute(
+                text("INSERT INTO tenants (id, name) VALUES (:id, 'test')"), {"id": tenant_id}
+            )
+        created_tenants.append(tenant_id)
+        return tenant_id
+
+    return make
+
+
+async def add_user(
+    tenant_id: UUID, email: str, password_hash: str = "x", role: str = "owner"
+) -> UUID:
+    """A user with a membership in tenant_id (as the owner role, like the CLI). An existing
+    email gets the membership added."""
+    owner = create_async_engine(MigrationSettings().migration_database_url)
+    async with owner.begin() as conn:
+        user_id: UUID = await conn.scalar(
+            text("SELECT id FROM users WHERE lower(email) = lower(:e)"), {"e": email}
+        ) or await conn.scalar(
+            text("INSERT INTO users (email, password_hash) VALUES (:e, :h) RETURNING id"),
+            {"e": email, "h": password_hash},
+        )
+        await conn.execute(
+            text("INSERT INTO memberships (tenant_id, user_id, role) VALUES (:t, :u, :r)"),
+            {"t": tenant_id, "u": user_id, "r": role},
+        )
+    await owner.dispose()
+    return user_id

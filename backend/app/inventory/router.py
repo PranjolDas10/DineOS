@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Response
 
 from app import crud, jobs, storage
 from app.api import Limit, Page, etag, if_match
-from app.auth.service import Claims, TenantSession
+from app.auth.service import Claims, Managers, TenantSession
 from app.inventory import service
 from app.inventory.models import Ingredient, IngredientPrice, StockMovement, Supplier
 from app.inventory.schemas import (
@@ -29,7 +29,7 @@ router = APIRouter(prefix="/v1", tags=["inventory"])
 IfMatch = Annotated[int, Depends(if_match)]
 
 
-@router.post("/suppliers", status_code=201, response_model=SupplierOut)
+@router.post("/suppliers", status_code=201, response_model=SupplierOut, dependencies=[Managers])
 async def create_supplier(body: SupplierCreate, session: TenantSession, response: Response) -> Any:
     row = await crud.create(session, Supplier, body.model_dump(exclude_none=True))
     response.headers["ETag"] = etag(row.version)
@@ -50,7 +50,7 @@ async def get_supplier(supplier_id: UUID, session: TenantSession, response: Resp
     return row
 
 
-@router.patch("/suppliers/{supplier_id}", response_model=SupplierOut)
+@router.patch("/suppliers/{supplier_id}", response_model=SupplierOut, dependencies=[Managers])
 async def update_supplier(
     supplier_id: UUID,
     body: SupplierUpdate,
@@ -64,7 +64,7 @@ async def update_supplier(
     return row
 
 
-@router.post("/ingredients", status_code=201, response_model=IngredientOut)
+@router.post("/ingredients", status_code=201, response_model=IngredientOut, dependencies=[Managers])
 async def create_ingredient(
     body: IngredientCreate, session: TenantSession, response: Response
 ) -> Any:
@@ -87,7 +87,7 @@ async def get_ingredient(ingredient_id: UUID, session: TenantSession, response: 
     return row
 
 
-@router.patch("/ingredients/{ingredient_id}", response_model=IngredientOut)
+@router.patch("/ingredients/{ingredient_id}", response_model=IngredientOut, dependencies=[Managers])
 async def update_ingredient(
     ingredient_id: UUID,
     body: IngredientUpdate,
@@ -103,14 +103,21 @@ async def update_ingredient(
     return row
 
 
-@router.post("/ingredients/{ingredient_id}/prices", status_code=201, response_model=PriceOut)
+@router.post(
+    "/ingredients/{ingredient_id}/prices",
+    status_code=201,
+    response_model=PriceOut,
+    dependencies=[Managers],
+)
 async def add_price(ingredient_id: UUID, body: PriceCreate, session: TenantSession) -> Any:
     await crud.get_or_404(session, Ingredient, ingredient_id)
     values = {**body.model_dump(exclude_none=True), "ingredient_id": ingredient_id}
     return await crud.create(session, IngredientPrice, values)
 
 
-@router.get("/ingredients/{ingredient_id}/prices", response_model=Page[PriceOut])
+@router.get(
+    "/ingredients/{ingredient_id}/prices", response_model=Page[PriceOut], dependencies=[Managers]
+)
 async def list_prices(
     ingredient_id: UUID, session: TenantSession, cursor: UUID | None = None, limit: Limit = 50
 ) -> Any:

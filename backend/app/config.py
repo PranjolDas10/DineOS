@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     uber_eats_client_secret: str | None = None
     uber_eats_api_url: str = "https://api.uber.com"
     uber_eats_auth_url: str = "https://auth.uber.com/oauth/v2/token"
+    # The web dashboard's public address, for links the API hands out (invite links).
+    web_url: str = "http://localhost:3000"
     # Firebase service-account key (JSON, raw or base64) for FCM push. Unset = push off.
     fcm_service_account_json: str | None = None
 
