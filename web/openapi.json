@@ -3281,6 +3281,117 @@
         }
       }
     },
+    "/v1/integrations": {
+      "get": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "List Integrations",
+        "operationId": "list_integrations",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationList"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Connect Integration",
+        "operationId": "connect_integration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/integrations/{integration_id}": {
+      "delete": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Disconnect Integration",
+        "operationId": "disconnect_integration",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "integration_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Integration Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "summary": "Healthz",
@@ -4377,6 +4488,83 @@
         "type": "object",
         "title": "IngredientUpdate"
       },
+      "IntegrationIn": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "const": "uber_eats",
+            "title": "Provider"
+          },
+          "external_store_id": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "External Store Id"
+          },
+          "auto_accept": {
+            "type": "boolean",
+            "title": "Auto Accept",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "external_store_id"
+        ],
+        "title": "IntegrationIn"
+      },
+      "IntegrationList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "IntegrationList"
+      },
+      "IntegrationOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "external_store_id": {
+            "type": "string",
+            "title": "External Store Id"
+          },
+          "auto_accept": {
+            "type": "boolean",
+            "title": "Auto Accept"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "provider",
+          "external_store_id",
+          "auto_accept",
+          "created_at"
+        ],
+        "title": "IntegrationOut"
+      },
       "Item": {
         "properties": {
           "id": {
@@ -5014,6 +5202,10 @@
             "type": "string",
             "title": "Channel"
           },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
           "placed_at": {
             "type": "string",
             "format": "date-time",
@@ -5049,6 +5241,7 @@
           "source",
           "external_id",
           "channel",
+          "status",
           "placed_at",
           "subtotal_cents",
           "tax_cents",
@@ -5134,6 +5327,10 @@
             "type": "string",
             "title": "Channel"
           },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
           "placed_at": {
             "type": "string",
             "format": "date-time",
@@ -5162,6 +5359,7 @@
           "source",
           "external_id",
           "channel",
+          "status",
           "placed_at",
           "subtotal_cents",
           "tax_cents",

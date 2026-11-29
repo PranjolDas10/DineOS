@@ -276,11 +276,12 @@ async def seed(password: str, reset: bool = False) -> None:
             day = today - timedelta(days=d)
             busy = 1.4 if day.weekday() >= 4 else 1.0  # Friday-Sunday
             for channel, (per_day, _) in CHANNELS.items():
-                for _ in range(round(per_day * busy * rng.uniform(0.8, 1.2))):
+                for i in range(round(per_day * busy * rng.uniform(0.8, 1.2))):
                     n += 1
-                    await orders.ingest(
-                        session, "dineos", _order(rng, n, channel, day, tz), None, menu_ids
-                    )
+                    payload = _order(rng, n, channel, day, tz)
+                    if d == 0 and channel == "ubereats" and i == 0:  # a cancel today, for the demo
+                        payload["status"] = "cancelled"
+                    await orders.ingest(session, "dineos", payload, None, menu_ids)
     while await jobs.run_once(["post_order"]) is not None:
         pass
     await _seed_receipts(tenant, today)

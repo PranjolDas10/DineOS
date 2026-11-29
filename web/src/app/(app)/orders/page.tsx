@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Inbox, LoaderCircle } from "lucide-react";
+import { Ban, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Inbox, LoaderCircle } from "lucide-react";
 
 import { api, me, must } from "@/lib/api";
 import { amount, channelName, money, moneyWhole } from "@/lib/format";
@@ -51,16 +51,19 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
     openId ? client.GET("/v1/orders/{order_id}", { params: { path: { order_id: openId } } }).then((r) => r.data) : undefined,
   ]);
 
-  const sales = orders.reduce((sum, o) => sum + o.subtotal_cents, 0);
+  // A cancelled order stays in the list, marked, but earned nothing: it's left out of every sum.
+  const kept = orders.filter((o) => o.status !== "cancelled");
+  const cancelled = orders.length - kept.length;
+  const sales = kept.reduce((sum, o) => sum + o.subtotal_cents, 0);
   const byChannel = new Map<string, { count: number; cents: number }>();
-  for (const o of orders) {
+  for (const o of kept) {
     const c = byChannel.get(o.channel) ?? { count: 0, cents: 0 };
     byChannel.set(o.channel, { count: c.count + 1, cents: c.cents + o.subtotal_cents });
   }
   const channels = [...byChannel].map(([channel, c]) => ({ channel, ...c })).sort((a, b) => b.cents - a.cents);
   // Orders per local hour, from the first busy hour to the last.
   const perHour = new Map<number, number>();
-  for (const o of orders) {
+  for (const o of kept) {
     const h = Number(zoned(o.placed_at, tz).time.slice(0, 2));
     perHour.set(h, (perHour.get(h) ?? 0) + 1);
   }
@@ -171,7 +174,11 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
             <section aria-labelledby="by-channel" className="panel p-5">
               <p className="eyebrow">Sales before tax and tips</p>
               <h2 id="by-channel" className="text-2xl font-semibold tracking-tight tabular-nums">
-                {money(sales)} <span className="text-base font-normal text-fg-muted">from {orders.length} orders</span>
+                {money(sales)}{" "}
+                <span className="text-base font-normal text-fg-muted">
+                  from {kept.length} {kept.length === 1 ? "order" : "orders"}
+                  {cancelled > 0 && `, not counting ${cancelled} cancelled`}
+                </span>
               </h2>
               <ul className="grid gap-3 pt-4">
                 {channels.map((c) => (
@@ -194,7 +201,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
               <div>
                 <p className="eyebrow">Orders by hour</p>
                 <h2 id="rhythm" className="text-xl font-semibold">
-                  Busiest from {busiest[0]}:00, with {busiest[1]} {busiest[1] === 1 ? "order" : "orders"}.
+                  {busiest ? `Busiest from ${busiest[0]}:00, with ${busiest[1]} ${busiest[1] === 1 ? "order" : "orders"}.` : "Every order was cancelled."}
                 </h2>
               </div>
               {/* Decorative: the heading carries the finding, the list below has every order. */}
@@ -204,7 +211,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
                   return (
                     <div key={h} className="flex h-full min-w-0 flex-1 flex-col justify-end gap-1 text-center">
                       <span className="text-xs text-fg-muted tabular-nums">{n || ""}</span>
-                      <span className={`grow-in rounded-sm ${h === busiest[0] ? "bg-chart-food" : "bg-chart-labor"}`} style={{ height: `${(n / peak) * 70}%`, minHeight: n ? 2 : 0 }} />
+                      <span className={`grow-in rounded-sm ${h === busiest?.[0] ? "bg-chart-food" : "bg-chart-labor"}`} style={{ height: `${(n / peak) * 70}%`, minHeight: n ? 2 : 0 }} />
                       <span className="text-xs text-fg-muted tabular-nums">{h}</span>
                     </div>
                   );
@@ -241,9 +248,17 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
                           <span className="sr-only">, order {o.external_id}</span>
                         </Link>
                       </th>
-                      <td>{channelName(o.channel)}</td>
+                      <td>
+                        {channelName(o.channel)}
+                        {o.status === "cancelled" && (
+                          <span className="badge ml-2 bg-surface-sunken text-fg-muted">
+                            <Ban aria-hidden className="size-3.5" />
+                            Cancelled
+                          </span>
+                        )}
+                      </td>
                       <td className="text-fg-muted tabular-nums max-sm:hidden">{o.external_id}</td>
-                      <td className="num tabular-nums">{money(o.total_cents)}</td>
+                      <td className={`num tabular-nums ${o.status === "cancelled" ? "text-fg-muted line-through" : ""}`}>{money(o.total_cents)}</td>
                     </tr>,
                     isOpen && (
                       <tr key={`${o.id}-items`} className="bg-bg">

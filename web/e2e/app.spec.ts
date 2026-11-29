@@ -114,6 +114,9 @@ test("a dish opens to its ingredients and a price calculator", async ({ page }) 
 test("orders lists a day, opens an order and flags sales the menu doesn't have", async ({ page }) => {
   await page.goto("/orders");
   await expect(page.getByRole("heading", { name: /^Busiest from \d+:00/ })).toBeVisible();
+  // The demo has one cancelled Uber Eats order today: listed and marked, but not in the sales.
+  await expect(page.getByRole("table").getByText("Cancelled")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: /not counting 1 cancelled/ })).toBeVisible();
   const first = page.getByRole("table").getByRole("link").first();
   await first.click();
   await expect(first).toHaveAttribute("aria-expanded", "true");
