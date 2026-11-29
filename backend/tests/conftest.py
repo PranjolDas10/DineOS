@@ -63,6 +63,7 @@ async def make_tenant(_dispose_pool: None) -> AsyncIterator[MakeTenant]:
     async with owner.begin() as conn:
         # Children before parents (FK order).
         for table in (
+            "devices",
             "stock_alerts",
             "stock_movements",
             "webhook_deliveries",

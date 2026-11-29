@@ -12,7 +12,7 @@ dependencies = [
     "httpx>=0.28",
     "prometheus-client>=0.26.0",
     "pydantic-settings>=2.6",
-    "pyjwt>=2.15.1",
+    "pyjwt[crypto]>=2.15.1",
     "redis>=8.1.0",
     "sqlalchemy[asyncio]>=2.0.36",
     "tzdata>=2026.5",
@@ -66,6 +66,7 @@ modules = [
     "app.ledger",
     "app.menu",
     "app.orders",
+    "app.push",
     "app.receipts",
     "app.scheduling",
 ]

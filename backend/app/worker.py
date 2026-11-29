@@ -13,6 +13,7 @@ from app.inventory import service as _inventory  # noqa: F401
 from app.ledger import service as _ledger  # noqa: F401
 from app.observability import setup_logging, start_metrics_server
 from app.orders import service as _orders  # noqa: F401
+from app.push import service as _push  # noqa: F401
 from app.receipts import service as _receipts  # noqa: F401
 
 POLL_SECONDS = 1.0
