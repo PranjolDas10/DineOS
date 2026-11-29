@@ -11,7 +11,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import jobs
-from app.ledger.posting import Entry, allocate, reversal_entries, sale_entries
+from app.inventory import service as inventory
+from app.ledger.posting import Entry, allocate, reversal_entries, sale_entries, waste_entries
 from app.menu import service as menu
 from app.orders import service as orders
 from app.scheduling import service as scheduling
@@ -21,9 +22,9 @@ async def _post(
     session: AsyncSession,
     kind: str,
     key: str,
-    order_id: UUID,
+    order_id: UUID | None,
     business_date: date,
-    channel: str,
+    channel: str | None,
     entries: list[Entry],
     food_cost_complete: bool = True,
     reverses_id: UUID | None = None,
@@ -121,6 +122,24 @@ async def post_order(session: AsyncSession, payload: dict[str, Any]) -> None:
     )
 
 
+@jobs.job("post_waste")
+async def post_waste(session: AsyncSession, payload: dict[str, Any]) -> None:
+    """Book thrown-away food as an expense: waste +cost, inventory -cost. No channel, since
+    no sale caused it. Idempotent per movement; waste with no known price is not booked
+    (its log row shows cost null) rather than guessed."""
+    ids = [UUID(i) for i in payload["movement_ids"]]
+    tz = ZoneInfo(await session.scalar(text("SELECT timezone FROM tenants")))
+    for w in await inventory.waste_entries(session, ids):
+        key = f"waste:{w['id']}"
+        if not w["cost_cents"] or await session.scalar(
+            text("SELECT 1 FROM ledger_transactions WHERE idempotency_key = :k"), {"k": key}
+        ):
+            continue
+        cost = w["cost_cents"]
+        day = w["occurred_at"].astimezone(tz).date()
+        await _post(session, "waste", key, None, day, None, waste_entries(cost))
+
+
 async def profit_report(session: AsyncSession, first: date, last: date) -> dict[str, Any]:
     """Profit by channel and by dish for local business days [first, last].
     Labor comes from the schedule and is allocated to channels by their share of revenue."""
@@ -138,8 +157,10 @@ async def profit_report(session: AsyncSession, first: date, last: date) -> dict[
     by_dish: dict[UUID | None, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     by_day: dict[date, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for day, channel, account, menu_item_id, amount in rows:
-        by_channel[channel][account] += int(amount)
         by_day[day][account] += int(amount)
+        if channel is None:  # waste: a cost of the day, not of any channel
+            continue
+        by_channel[channel][account] += int(amount)
         if account in ("revenue", "food_cost"):
             by_dish[menu_item_id][account] += int(amount)
 
@@ -175,6 +196,7 @@ async def profit_report(session: AsyncSession, first: date, last: date) -> dict[
 
     return {
         "labor_cents": labor,
+        "waste_cents": sum(d["waste"] for d in by_day.values()),
         "sales_with_unknown_food_cost": incomplete,
         # Every day in the range, quiet days included, so a chart has no gaps.
         "daily": [
@@ -186,6 +208,7 @@ async def profit_report(session: AsyncSession, first: date, last: date) -> dict[
                     by_day[day]["food_cost"],
                     labor_by_day.get(day, 0),
                 ),
+                "waste_cents": by_day[day]["waste"],
             }
             for day in (first + timedelta(days=n) for n in range((last - first).days + 1))
         ],

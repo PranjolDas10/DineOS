@@ -72,6 +72,14 @@ PRICE_MOVES = {
 # name: (par level, reorder point, on hand now), in the base unit. Counted at par a week ago;
 # "now" is a count taken as the seed runs, so a few items read low or out (Tomatoes, as on
 # the product cover) and raise low-stock alerts.
+# Thrown away: (ingredient, qty in base unit, reason, note, days ago).
+WASTE = [
+    ("Paneer", 600, "expired", None, 5),
+    ("Chicken thigh", 1200, "dropped", None, 4),
+    ("Tomatoes", 900, "spoiled", None, 2),
+    ("Basmati rice", 1500, "overcooked", None, 1),
+    ("Onion", 400, "other", "Prep over-cut for a cancelled party", 1),
+]
 STOCK = {
     "Chicken thigh": (20000, 8000, 14500),
     "Lamb shoulder": (10000, 4000, 6200),
@@ -344,7 +352,23 @@ async def _seed_stock(tenant: uuid.UUID, today: date, tz: ZoneInfo) -> None:
                     for name, levels in STOCK.items()
                 ],
             )
-    while await jobs.run_once(["check_stock"]) is not None:
+        # Waste from the last few days, before today's count (which already saw it).
+        await inventory.record_waste(
+            session,
+            str(tenant),
+            [
+                {
+                    "id": await session.scalar(text("SELECT uuidv7()")),
+                    "ingredient_id": ids[name],
+                    "quantity": Decimal(qty),
+                    "reason": reason,
+                    "note": note,
+                    "occurred_at": datetime.combine(today - timedelta(days=days), time(22), tz),
+                }
+                for name, qty, reason, note, days in WASTE
+            ],
+        )
+    while await jobs.run_once(["check_stock", "post_waste"]) is not None:
         pass
 
 

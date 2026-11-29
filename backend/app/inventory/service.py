@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import jobs
+from app import jobs, money, storage
 from app.alerts import service as alerts
 from app.api import Problem
 from app.inventory.models import Ingredient, IngredientPrice, StockMovement
@@ -150,7 +150,13 @@ async def _insert_movements(
         return []
     ids = [r["id"] for r in rows]
     # One multi-row VALUES needs the same keys in every row.
-    optional = {"counted_qty": None, "ref_id": None, "note": None}
+    optional = {
+        "counted_qty": None,
+        "ref_id": None,
+        "note": None,
+        "reason": None,
+        "photo_key": None,
+    }
     rows = [{**optional, **r} for r in rows]
     await session.execute(
         pg_insert(StockMovement).values(rows).on_conflict_do_nothing(index_elements=["id"])
@@ -239,6 +245,90 @@ async def set_sale_usage(
         for movement_id, (ingredient_id, change) in zip(ids, changes.items(), strict=True)
     ]
     await _insert_movements(session, rows)
+
+
+# --- Waste ---------------------------------------------------------------------------------
+# Cost uses the price that was current when the waste happened (not today's), so a retried
+# ledger posting and the log always agree, and a later price change doesn't rewrite history.
+_WASTE = """
+SELECT m.id, m.ingredient_id, i.name AS ingredient_name, i.base_unit, -m.delta AS quantity,
+    m.reason, m.note, m.occurred_at, m.photo_key, m.created_at,
+    p.pack_price_cents, p.pack_qty
+FROM stock_movements m
+JOIN ingredients i ON i.id = m.ingredient_id
+LEFT JOIN LATERAL (
+    SELECT pack_price_cents, pack_qty FROM ingredient_prices
+    WHERE ingredient_id = m.ingredient_id AND observed_at <= m.occurred_at
+    ORDER BY observed_at DESC, id DESC LIMIT 1
+) p ON true
+WHERE m.kind = 'waste'
+"""
+
+
+async def waste_entries(
+    session: AsyncSession,
+    ids: Sequence[UUID] | None = None,
+    cursor: UUID | None = None,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """Waste with its cost in cents (None when the ingredient had no price yet), most recent
+    first by when it happened; the cursor is the last id seen.
+    photo_key is internal; the router turns it into a short-lived URL."""
+    sql = _WASTE
+    params: dict[str, Any] = {}
+    if ids is not None:
+        sql += " AND m.id = ANY(:ids)"
+        params["ids"] = list(ids)
+    if cursor is not None:
+        sql += (
+            " AND (m.occurred_at, m.id) <"
+            " (SELECT occurred_at, id FROM stock_movements WHERE id = :cursor)"
+        )
+        params["cursor"] = cursor
+    sql += " ORDER BY m.occurred_at DESC, m.id DESC"
+    if limit is not None:
+        sql += " LIMIT :limit"
+        params["limit"] = limit
+    rows = (await session.execute(text(sql), params)).mappings()
+    return [
+        {
+            **{k: v for k, v in r.items() if k not in ("pack_price_cents", "pack_qty")},
+            "cost_cents": None
+            if r["pack_qty"] is None
+            else money.cents(r["quantity"] * r["pack_price_cents"] / r["pack_qty"]),
+        }
+        for r in rows
+    ]
+
+
+async def record_waste(
+    session: AsyncSession, tenant_id: str, entries: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Append waste (a negative stock movement with a reason) and queue its ledger posting in
+    the same transaction. Idempotent by id: a resent entry returns the stored one."""
+    for e in entries:
+        if e.get("photo_key") and not storage.is_photo_key(tenant_id, e["photo_key"]):
+            raise Problem(422, "photo_key must come from POST /v1/waste/upload-url.")
+    rows = [
+        {
+            "id": e["id"],
+            "ingredient_id": e["ingredient_id"],
+            "kind": "waste",
+            "delta": -e["quantity"],
+            "occurred_at": e["occurred_at"],
+            "note": e.get("note"),
+            "reason": e["reason"],
+            "photo_key": e.get("photo_key"),
+        }
+        for e in entries
+    ]
+    stored = await _insert_movements(session, rows)
+    if any(m.kind != "waste" for m in stored):
+        raise Problem(409, "A movement id is already in use.")
+    ids = [m.id for m in stored]
+    await jobs.enqueue(session, "post_waste", {"movement_ids": [str(i) for i in ids]})
+    by_id = {w["id"]: w for w in await waste_entries(session, ids)}
+    return [by_id[i] for i in ids]
 
 
 async def _new_ids(session: AsyncSession, n: int) -> list[UUID]:

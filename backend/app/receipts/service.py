@@ -2,7 +2,6 @@
 
 import asyncio
 import hashlib
-import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
@@ -17,23 +16,11 @@ from app.config import settings
 from app.receipts import extractor
 from app.receipts.models import Receipt, ReceiptLine
 
-MEDIA_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
-
-
-def new_object_key(tenant_id: str, content_type: str) -> str:
-    """Keys are namespaced by tenant so a receipt can only point at its own tenant's uploads."""
-    ext = next(e for e, mt in MEDIA_TYPES.items() if mt == content_type)
-    return f"{tenant_id}/{uuid.uuid4()}.{ext}"
-
-
-def media_type(object_key: str) -> str:
-    return MEDIA_TYPES[object_key.rsplit(".", 1)[-1]]
-
 
 async def create_receipt(session: AsyncSession, tenant_id: str, values: dict[str, Any]) -> Receipt:
     """Register an uploaded photo and enqueue its parse job in the same transaction."""
     key = values["object_key"]
-    if not key.startswith(f"{tenant_id}/") or key.rsplit(".", 1)[-1] not in MEDIA_TYPES:
+    if not storage.is_photo_key(tenant_id, key):
         raise Problem(422, "object_key must come from POST /v1/receipts/upload-url.")
     if "id" in values and (existing := await session.get(Receipt, values["id"])):
         return existing  # retried request: don't enqueue a second parse
@@ -50,7 +37,7 @@ async def parse_receipt(session: AsyncSession, payload: dict[str, Any]) -> None:
         return  # gone, or already reviewed: never overwrite the owner's corrections
     image = await asyncio.to_thread(storage.get_bytes, receipt.object_key)
     try:
-        result = await _extract_cached(session, image, media_type(receipt.object_key))
+        result = await _extract_cached(session, image, storage.media_type(receipt.object_key))
     except extractor.Unreadable as exc:
         receipt.status, receipt.failure_reason = "failed", str(exc)  # permanent: no retry
         return

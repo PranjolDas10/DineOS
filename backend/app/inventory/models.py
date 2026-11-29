@@ -44,4 +44,6 @@ class StockMovement(Entity):
     occurred_at: Mapped[datetime]
     ref_id: Mapped[UUID | None]
     note: Mapped[str | None]
+    reason: Mapped[str | None]  # waste only
+    photo_key: Mapped[str | None]  # waste only
     created_at: Mapped[datetime]

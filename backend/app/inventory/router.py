@@ -3,9 +3,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
 
-from app import crud, jobs
+from app import crud, jobs, storage
 from app.api import Limit, Page, etag, if_match
-from app.auth.service import TenantSession
+from app.auth.service import Claims, TenantSession
 from app.inventory import service
 from app.inventory.models import Ingredient, IngredientPrice, StockMovement, Supplier
 from app.inventory.schemas import (
@@ -21,6 +21,8 @@ from app.inventory.schemas import (
     SupplierCreate,
     SupplierOut,
     SupplierUpdate,
+    WasteOut,
+    WastesIn,
 )
 
 router = APIRouter(prefix="/v1", tags=["inventory"])
@@ -148,3 +150,34 @@ async def list_stock_movements(
     """Movement history, oldest first, optionally for one ingredient."""
     where = [] if ingredient_id is None else [StockMovement.ingredient_id == ingredient_id]
     return await crud.page(session, StockMovement, cursor, limit, *where)
+
+
+def _with_photo_url(entry: dict[str, Any]) -> dict[str, Any]:
+    key = entry.pop("photo_key")
+    return {**entry, "photo_url": storage.presign_get(key) if key else None}
+
+
+@router.post("/waste/upload-url", response_model=storage.UploadUrlOut)
+async def waste_upload_url(body: storage.UploadUrlIn, claims: Claims) -> Any:
+    """Optional photo for a waste entry: PUT it to the returned URL, then send its object_key
+    as the entry's photo_key."""
+    return storage.photo_upload(claims["tid"], body.content_type)
+
+
+@router.post("/waste", response_model=list[WasteOut])
+async def record_waste(body: WastesIn, claims: Claims, session: TenantSession) -> Any:
+    """Log thrown-away food. Takes it off stock and posts its cost to the ledger as a waste
+    expense. Idempotent by each entry's id, so an offline phone can resend a batch."""
+    entries = [e.model_dump() for e in body.entries]
+    return [_with_photo_url(w) for w in await service.record_waste(session, claims["tid"], entries)]
+
+
+@router.get("/waste", response_model=Page[WasteOut])
+async def list_waste(session: TenantSession, cursor: UUID | None = None, limit: Limit = 50) -> Any:
+    """The waste log, newest first, with cost and a short-lived photo URL."""
+    rows = await service.waste_entries(session, cursor=cursor, limit=limit + 1)
+    more = len(rows) > limit
+    return {
+        "items": [_with_photo_url(w) for w in rows[:limit]],
+        "next_cursor": rows[limit - 1]["id"] if more else None,
+    }

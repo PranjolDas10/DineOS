@@ -88,14 +88,14 @@ async def test_movement_batch_is_idempotent(
     ing = await ingredient(client, headers)
     assert (await on_hand(client, headers, ing))["status"] == "untracked"
 
-    batch = {"movements": [move(ing, "receipt", 5000, 0), move(ing, "waste", -300, 1)]}
+    batch = {"movements": [move(ing, "receipt", 5000, 0), move(ing, "transfer", -300, 1)]}
     first = await client.post("/v1/stock/movements", json=batch, headers=headers)
     assert first.status_code == 200, first.text
     again = await client.post("/v1/stock/movements", json=batch, headers=headers)
     assert again.json() == first.json()  # the phone retried: same rows, nothing added
     assert await qty(client, headers, ing) == 4700
 
-    wrong_sign = {"movements": [move(ing, "waste", 300, 2)]}
+    wrong_sign = {"movements": [move(ing, "receipt", -300, 2)]}
     assert (
         await client.post("/v1/stock/movements", json=wrong_sign, headers=headers)
     ).status_code == 422
@@ -121,7 +121,7 @@ async def test_count_delta_is_against_on_hand_at_the_counts_time(
 ) -> None:
     _, headers = tenant
     ing = await ingredient(client, headers)
-    batch = {"movements": [move(ing, "receipt", 1000, 0), move(ing, "waste", -200, 2)]}
+    batch = {"movements": [move(ing, "receipt", 1000, 0), move(ing, "transfer", -200, 2)]}
     await client.post("/v1/stock/movements", json=batch, headers=headers)
 
     c = count(ing, 500, 3)
@@ -135,18 +135,18 @@ async def test_count_delta_is_against_on_hand_at_the_counts_time(
     assert retry.json() == resp.json()
 
     # Waste logged offline before the count syncs late: the count already saw its effect.
-    late = {"movements": [move(ing, "waste", -50, 2.5)]}
+    late = {"movements": [move(ing, "transfer", -50, 2.5)]}
     await client.post("/v1/stock/movements", json=late, headers=headers)
     assert await qty(client, headers, ing) == 500
 
     # After the count, movements add up from the count.
-    after = {"movements": [move(ing, "waste", -100, 4)]}
+    after = {"movements": [move(ing, "transfer", -100, 4)]}
     await client.post("/v1/stock/movements", json=after, headers=headers)
     level = await on_hand(client, headers, ing)
     assert Decimal(level["on_hand"]) == 400
     assert level["counted_at"].startswith("2026-11-20T18:00")
 
-    # A count backdated to before the waste compares against on hand back then (1000).
+    # A count backdated to before the transfer compares against on hand back then (1000).
     early = await client.post(
         "/v1/stock/counts", json={"counts": [count(ing, 900, 1)]}, headers=headers
     )
@@ -175,14 +175,14 @@ async def test_low_stock_alert_fires_once_per_crossing(
 
     await post(move(ing, "receipt", 2000, 0))
     assert await low_alerts() == []
-    await post(move(ing, "waste", -1500, 1))  # 500 < 1000: crossed
-    await post(move(ing, "waste", -100, 2))  # still below: no second alert
+    await post(move(ing, "transfer", -1500, 1))  # 500 < 1000: crossed
+    await post(move(ing, "transfer", -100, 2))  # still below: no second alert
     alerts = await low_alerts()
     assert len(alerts) == 1 and alerts[0].endswith("low · reorder")
     assert (await on_hand(client, headers, ing))["status"] == "low"
 
     await post(move(ing, "receipt", 2000, 3))  # back above: re-armed
-    await post(move(ing, "waste", -2000, 4))  # below again: a new crossing
+    await post(move(ing, "transfer", -2000, 4))  # below again: a new crossing
     assert len(await low_alerts()) == 2
 
 

@@ -959,6 +959,170 @@
         ]
       }
     },
+    "/v1/waste/upload-url": {
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Waste Upload Url",
+        "description": "Optional photo for a waste entry: PUT it to the returned URL, then send its object_key\nas the entry's photo_key.",
+        "operationId": "waste_upload_url",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadUrlIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadUrlOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/waste": {
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Record Waste",
+        "description": "Log thrown-away food. Takes it off stock and posts its cost to the ledger as a waste\nexpense. Idempotent by each entry's id, so an offline phone can resend a batch.",
+        "operationId": "record_waste",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WastesIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WasteOut"
+                  },
+                  "title": "Response Record Waste"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "List Waste",
+        "description": "The waste log, newest first, with cost and a short-lived photo URL.",
+        "operationId": "list_waste",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_WasteOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/recipes": {
       "post": {
         "tags": [
@@ -4115,6 +4279,11 @@
           "profit_cents": {
             "type": "integer",
             "title": "Profit Cents"
+          },
+          "waste_cents": {
+            "type": "integer",
+            "title": "Waste Cents",
+            "description": "Booked waste; not in profit_cents (no channel)"
           }
         },
         "type": "object",
@@ -4125,7 +4294,8 @@
           "gross_profit_cents",
           "date",
           "labor_cents",
-          "profit_cents"
+          "profit_cents",
+          "waste_cents"
         ],
         "title": "DayProfit"
       },
@@ -5589,7 +5759,6 @@
             "type": "string",
             "enum": [
               "receipt",
-              "waste",
               "transfer"
             ],
             "title": "Kind"
@@ -5604,7 +5773,7 @@
               }
             ],
             "title": "Delta",
-            "description": "Signed, in the base unit; waste is negative"
+            "description": "Signed, in the base unit"
           },
           "occurred_at": {
             "type": "string",
@@ -5633,7 +5802,7 @@
           "occurred_at"
         ],
         "title": "MovementIn",
-        "description": "A stock change entered on a device. The client's UUIDv7 id makes a retried sync a no-op.\nCounts go to /v1/stock/counts and sale usage is posted by the server, so neither is here."
+        "description": "A stock change entered on a device. The client's UUIDv7 id makes a retried sync a no-op.\nCounts go to /v1/stock/counts, waste to /v1/waste (it needs a reason), and sale usage is\nposted by the server, so none of those is here."
       },
       "MovementOut": {
         "properties": {
@@ -6214,6 +6383,35 @@
         ],
         "title": "Page[TemplateOut]"
       },
+      "Page_WasteOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WasteOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[WasteOut]"
+      },
       "PriceChange": {
         "properties": {
           "ingredient_id": {
@@ -6389,6 +6587,10 @@
             "type": "integer",
             "title": "Labor Cents"
           },
+          "waste_cents": {
+            "type": "integer",
+            "title": "Waste Cents"
+          },
           "sales_with_unknown_food_cost": {
             "type": "integer",
             "title": "Sales With Unknown Food Cost"
@@ -6418,6 +6620,7 @@
         "type": "object",
         "required": [
           "labor_cents",
+          "waste_cents",
           "sales_with_unknown_food_cost",
           "daily",
           "channels",
@@ -7950,6 +8153,197 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WasteIn": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "ingredient_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ingredient Id"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Quantity",
+            "description": "Thrown away, in the base unit"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "spoiled",
+              "dropped",
+              "overcooked",
+              "expired",
+              "other"
+            ],
+            "title": "Reason"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "photo_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Key"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ingredient_id",
+          "quantity",
+          "reason",
+          "occurred_at"
+        ],
+        "title": "WasteIn",
+        "description": "Food thrown away, logged on a device. The client's UUIDv7 id makes a retried sync a\nno-op. photo_key comes from POST /v1/waste/upload-url, uploaded before this is sent."
+      },
+      "WasteOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "ingredient_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ingredient Id"
+          },
+          "ingredient_name": {
+            "type": "string",
+            "title": "Ingredient Name"
+          },
+          "base_unit": {
+            "$ref": "#/components/schemas/BaseUnit"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "spoiled",
+              "dropped",
+              "overcooked",
+              "expired",
+              "other"
+            ],
+            "title": "Reason"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "cost_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cents",
+            "description": "At the price current when it happened; null = no price"
+          },
+          "photo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Url",
+            "description": "Presigned, short-lived"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ingredient_id",
+          "ingredient_name",
+          "base_unit",
+          "quantity",
+          "reason",
+          "note",
+          "occurred_at",
+          "cost_cents",
+          "photo_url",
+          "created_at"
+        ],
+        "title": "WasteOut"
+      },
+      "WastesIn": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/WasteIn"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entries"
+        ],
+        "title": "WastesIn"
       }
     },
     "securitySchemes": {
