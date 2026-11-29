@@ -165,8 +165,13 @@ async def project(
     await jobs.enqueue(
         session, "post_order", {"order_id": str(order_id)}, dedupe_key=f"post_order:{event_id}"
     )
+    # A replay can map items that were unmatched before (menu item added since), so it always
+    # re-runs stock usage; the job posts only differences, so an extra run is harmless.
     await jobs.enqueue(
-        session, "order_stock", {"order_id": str(order_id)}, dedupe_key=f"order_stock:{event_id}"
+        session,
+        "order_stock",
+        {"order_id": str(order_id)},
+        dedupe_key=None if force else f"order_stock:{event_id}",
     )
     return "new" if row["new"] else "updated"
 

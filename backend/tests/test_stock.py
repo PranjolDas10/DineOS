@@ -255,6 +255,22 @@ async def test_sale_usage_follows_the_order(
     await ingest(order("cancelled", 3))  # cancelled: all of it comes back
     assert await qty(client, headers, ing) == 1000
 
+    # Sold before it was on the menu: no usage until the owner adds it and replays.
+    dal = {**order("completed", 1), "external_id": "X2"}
+    dal["items"] = [{**dal["items"][0], "name": "Dal"}]
+    await ingest(dal)
+    assert await qty(client, headers, ing) == 1000
+    await client.post(
+        "/v1/menu-items",
+        json={"name": "Dal", "price_cents": 999, "recipe_id": dish["id"]},
+        headers=headers,
+    )
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, tenant_id)
+        await orders.replay_orders(session, {})
+    await drain("order_stock")
+    assert await qty(client, headers, ing) == 850
+
     async with SessionLocal() as session, session.begin():
         await set_tenant(session, tenant_id)
         usage = await inventory.stock_levels(session, [UUID(ing)])

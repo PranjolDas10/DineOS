@@ -255,7 +255,15 @@ async def check_stock(session: AsyncSession, payload: dict[str, Any]) -> None:
     """Alert once when an ingredient drops below its reorder point. The stock_alerts row is
     the claim: inserting it succeeds once per crossing (also across workers), and it is
     removed when stock is back at or above the reorder point, which re-arms the alert."""
-    ids = [UUID(i) for i in payload["ingredient_ids"]]
+    ids = sorted(UUID(i) for i in payload["ingredient_ids"])
+    # Per-ingredient locks (in a fixed order, so two jobs can't deadlock) make read, claim and
+    # delete one step: otherwise a "recovered" check could miss an uncommitted claim and leave
+    # it behind, silencing the next real drop.
+    for ingredient_id in ids:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+            {"k": f"check_stock:{ingredient_id}"},
+        )
     for level in await stock_levels(session, ids):
         on_hand, reorder = level["on_hand"], level["reorder_point"]
         if on_hand is None or reorder is None or on_hand >= reorder:
