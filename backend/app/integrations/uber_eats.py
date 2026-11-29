@@ -29,8 +29,9 @@ def verify_signature(body: bytes, signature: str | None, secret: str) -> bool:
     """Constant-time compare, so the check can't leak how much of a forged signature matched."""
     if not signature:
         return False
-    expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature.strip().lower())
+    expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest().encode()
+    # Bytes, not str: compare_digest raises TypeError on a non-ASCII str (a junk header).
+    return hmac.compare_digest(expected, signature.strip().lower().encode("latin-1", "replace"))
 
 
 def _credentials() -> tuple[str, str]:

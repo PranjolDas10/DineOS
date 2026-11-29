@@ -21,9 +21,12 @@ SECRET = "test-uber-client-secret"
 URL = "/v1/webhooks/uber-eats"
 
 
+def usd(cents: int) -> dict[str, Any]:
+    return {"amount": cents, "currency_code": "USD"}
+
+
 def order(state: str = "CREATED", order_id: str = "ue-1") -> dict[str, Any]:
     """Shape of GET /v2/eats/order/{id}, trimmed to the fields we read."""
-    usd = lambda cents: {"amount": cents, "currency_code": "USD"}  # noqa: E731
     return {
         "id": order_id,
         "current_state": state,
@@ -77,6 +80,7 @@ def test_signature_is_hmac_sha256_hex_of_the_raw_body() -> None:
     assert uber_eats.verify_signature(body, good.upper(), SECRET)  # header case doesn't matter
     assert not uber_eats.verify_signature(body + b" ", good, SECRET)
     assert not uber_eats.verify_signature(body, None, SECRET)
+    assert not uber_eats.verify_signature(body, "é" * 64, SECRET)  # junk header: 401, not a 500
 
 
 def webhook(
