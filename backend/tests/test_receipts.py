@@ -169,6 +169,44 @@ async def test_unreadable_receipt_fails_without_retry(
     assert (got["status"], got["failure_reason"]) == ("failed", "model stopped with max_tokens")
 
 
+async def test_list_pages_newest_first(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]]
+) -> None:
+    _, headers = tenant
+    ids = [(await register(client, headers, {}))["id"] for _ in range(3)]
+    first = (await client.get("/v1/receipts?limit=2", headers=headers)).json()
+    assert [r["id"] for r in first["items"]] == [ids[2], ids[1]]
+    rest = await client.get(f"/v1/receipts?limit=2&cursor={first['next_cursor']}", headers=headers)
+    assert [r["id"] for r in rest.json()["items"]] == [ids[0]]
+    assert rest.json()["next_cursor"] is None
+
+
+@pytest.mark.parametrize(
+    ("key", "flag", "fake"), [("", True, True), ("sk-real", True, False), ("", False, False)]
+)
+def test_fake_extractor_needs_no_key_and_the_flag(
+    monkeypatch: pytest.MonkeyPatch, key: str, flag: bool, fake: bool
+) -> None:
+    """A real key or a missing flag must never produce canned data."""
+    monkeypatch.setattr(extractor.settings, "anthropic_api_key", key)
+    monkeypatch.setattr(extractor.settings, "dev_fake_extractor", flag)
+    assert extractor.fake_enabled() is fake
+
+
+async def test_dev_fake_extraction_reaches_review(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(extractor.settings, "anthropic_api_key", "")
+    monkeypatch.setattr(extractor.settings, "dev_fake_extractor", True)
+    monkeypatch.setattr(storage, "get_bytes", lambda key: b"any photo")
+    tenant_id, headers = tenant
+    receipt = await register(client, headers, {})
+    await run_parse(tenant_id, receipt["id"])  # the real extractor would fail here: no key
+    got = (await client.get(f"/v1/receipts/{receipt['id']}", headers=headers)).json()
+    assert got["status"] == "parsed" and len(got["lines"]) == 3
+    assert any(line["needs_review"] for line in got["lines"])
+
+
 async def parsed(
     client: AsyncClient, tenant: tuple[UUID, dict[str, str]]
 ) -> tuple[dict[str, Any], str]:

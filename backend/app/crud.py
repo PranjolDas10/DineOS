@@ -42,12 +42,20 @@ async def page[M: Entity](
     cursor: UUID | None,
     limit: int,
     *where: ColumnElement[bool],
+    newest_first: bool = False,
 ) -> dict[str, Any]:
-    """Keyset pagination on id. UUIDv7 ids are time-ordered, so this is creation order."""
+    """Keyset pagination on id. UUIDv7 ids are time-ordered, so this is creation order
+    (or its reverse with newest_first, for feeds and histories)."""
     # ponytail: id order only; add a (name, id) cursor if the UI needs server-side A-Z paging.
-    stmt = select(model).where(*where).order_by(model.id).limit(limit + 1)
-    if cursor is not None:
-        stmt = stmt.where(model.id > cursor)
+    stmt = select(model).where(*where).limit(limit + 1)
+    if newest_first:
+        stmt = stmt.order_by(model.id.desc())
+        if cursor is not None:
+            stmt = stmt.where(model.id < cursor)
+    else:
+        stmt = stmt.order_by(model.id)
+        if cursor is not None:
+            stmt = stmt.where(model.id > cursor)
     rows = list(await session.scalars(stmt))
     has_more = len(rows) > limit
     return {"items": rows[:limit], "next_cursor": rows[limit - 1].id if has_more else None}

@@ -72,6 +72,8 @@ async def parse_receipt(session: AsyncSession, payload: dict[str, Any]) -> None:
 
 
 async def _extract_cached(session: AsyncSession, image: bytes, mt: str) -> extractor.Result:
+    if extractor.fake_enabled():  # local dev without a key; never reads or fills the cache
+        return extractor.fake_result(settings.receipt_model)
     key = {
         "h": hashlib.sha256(image).digest(),
         "m": settings.receipt_model,

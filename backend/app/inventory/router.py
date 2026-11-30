@@ -154,9 +154,9 @@ async def list_stock_movements(
     cursor: UUID | None = None,
     limit: Limit = 50,
 ) -> Any:
-    """Movement history, oldest first, optionally for one ingredient."""
+    """Movement history, newest first, optionally for one ingredient."""
     where = [] if ingredient_id is None else [StockMovement.ingredient_id == ingredient_id]
-    return await crud.page(session, StockMovement, cursor, limit, *where)
+    return await crud.page(session, StockMovement, cursor, limit, *where, newest_first=True)
 
 
 def _with_photo_url(entry: dict[str, Any]) -> dict[str, Any]:

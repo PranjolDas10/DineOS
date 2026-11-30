@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     s3_public_endpoint_url: str = "http://localhost:8333"
     # Cheapest model first; the eval harness decides whether a bigger one earns its cost.
     receipt_model: str = "claude-haiku-5-5"
+    # Local dev only: with no ANTHROPIC_API_KEY, DEV_FAKE_EXTRACTOR=1 makes receipt parsing return
+    # a canned result instead of failing, so scans reach review. Has no effect once a key is set.
+    anthropic_api_key: str | None = None
+    dev_fake_extractor: bool = False
     # Uber Eats Marketplace app. The secret also signs Uber's webhooks. Unset = integration off.
     uber_eats_client_id: str | None = None
     uber_eats_client_secret: str | None = None
