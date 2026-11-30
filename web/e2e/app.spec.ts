@@ -131,7 +131,7 @@ test("orders lists a day, opens an order and flags sales the menu doesn't have",
   await expect(unmatched.getByText("Chef's Special")).toBeVisible();
   await expect(unmatched.getByRole("button", { name: /^Add to menu at \$/ })).toBeVisible();
   await unmatched.getByRole("button", { name: "Rebuild orders" }).click(); // idempotent: safe on every run
-  await expect(page.getByRole("status")).toContainText("Rebuilding orders");
+  await expect(page.getByRole("status").filter({ hasText: "Rebuilding orders" })).toBeVisible(); // the live badge is a status too
 });
 
 // Last: it empties the inbox the earlier tests (and the axe pass) expect to have content.
