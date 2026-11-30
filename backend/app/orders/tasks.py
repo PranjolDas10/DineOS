@@ -27,6 +27,7 @@ from uuid import UUID
 import redis
 from celery import Celery
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import settings
@@ -82,7 +83,10 @@ async def _project(
 
 @celery.task(
     name="orders.project_event",
-    autoretry_for=(Exception,),
+    # Transient failures only (database or broker unreachable). A deterministic error (a
+    # malformed stored event) would fail the same way forever: it is logged and dropped,
+    # and the event stays in order_events for a replay once the bug is fixed.
+    autoretry_for=(OSError, DBAPIError, redis.RedisError),
     retry_backoff=True,
     retry_backoff_max=600,
     max_retries=None,
@@ -94,8 +98,12 @@ def project_event(tenant_id: str, event_id: str) -> None:
     change = _process.run(_project(_process.sessions, UUID(tenant_id), UUID(event_id)))
     if change is not None:
         # After the commit, so a client that refetches on this message sees the new row.
-        # Lost if Redis blips here: the feed is a hint and clients resync on reconnect.
-        _process.redis.publish(feed_channel(tenant_id), json.dumps(change))
+        # Not retried: a rerun would find the event applied and publish nothing. The feed is
+        # a hint; clients resync on reconnect (Last-Event-ID) or by polling.
+        try:
+            _process.redis.publish(feed_channel(tenant_id), json.dumps(change))
+        except redis.RedisError:
+            log.warning("live feed publish failed for event %s", event_id)
 
 
 async def relay_once(limit: int = RELAY_BATCH) -> int:

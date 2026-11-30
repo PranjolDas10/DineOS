@@ -70,20 +70,32 @@ async def import_sales(session: AsyncSession, payload: dict[str, Any]) -> None:
         imp.status, imp.error = "failed", str(exc)[:2000]  # permanent: retrying won't fix the file
         return
 
+    # One lock for the whole file instead of one per order: an export with thousands of
+    # orders would otherwise exhaust Postgres's lock table (max_locks_per_transaction).
+    # CSV sources only ever arrive through imports, so this lock covers every writer.
+    await _lock(session, f"import:{imp.source}")
     counts: Counter[str] = Counter()
     for order in orders:
-        counts[await ingest(session, imp.source, order.payload(), imp.id)] += 1
+        counts[await ingest(session, imp.source, order.payload(), imp.id, locked=True)] += 1
     imp.status, imp.error = "imported", None
     imp.orders_new, imp.orders_updated = counts["new"], counts["updated"]
     imp.duplicates = counts["duplicate"] + counts["stale"]
 
 
-async def lock_order(session: AsyncSession, source: str, external_id: str) -> None:
-    """Serialize work on one order (ingest and projection) until the transaction ends."""
+async def _lock(session: AsyncSession, key: str) -> None:
+    """Transaction-scoped advisory lock, per restaurant (the key includes the tenant)."""
     await session.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
-        {"k": f"order:{source}:{external_id}"},
+        text(
+            "SELECT pg_advisory_xact_lock("
+            "hashtextextended(current_setting('app.tenant_id') || ':' || :k, 0))"
+        ),
+        {"k": key},
     )
+
+
+async def lock_order(session: AsyncSession, source: str, external_id: str) -> None:
+    """Serialize work on one order (ingest, projection, replay) until the transaction ends."""
+    await _lock(session, f"order:{source}:{external_id}")
 
 
 async def ingest(
@@ -92,13 +104,15 @@ async def ingest(
     payload: dict[str, Any],
     import_id: UUID | None,
     sequence: int | None = None,
+    locked: bool = False,
 ) -> str:
     """Record one order version as an event and queue its projection (outbox). Returns new /
     updated / duplicate (same as the latest version) / stale (sequence below the highest).
     sequence: the sender's revision number, for senders that have one (pickup webhooks)."""
     external_id = payload["external_id"]
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).digest()
-    await lock_order(session, source, external_id)
+    if not locked:
+        await lock_order(session, source, external_id)
     latest = (
         await session.execute(
             select(OrderEvent.content_sha256, func.max(OrderEvent.sequence).over())
@@ -107,11 +121,13 @@ async def ingest(
             .limit(1)
         )
     ).one_or_none()
+    same = False
     if latest is not None:
         latest_digest, max_sequence = latest
         if sequence is not None and max_sequence is not None and sequence <= max_sequence:
             return "duplicate" if sequence == max_sequence else "stale"
-        if latest_digest == digest:
+        same = latest_digest == digest
+        if same and sequence is None:
             return "duplicate"
     event_id = await session.scalar(
         insert(OrderEvent)
@@ -125,6 +141,10 @@ async def ingest(
         )
         .returning(OrderEvent.id)
     )
+    if same:
+        # Unchanged content at a higher sequence: nothing to project, but the event records
+        # the new high-water mark, so an older, different version arriving late is stale.
+        return "duplicate"
     await session.execute(text("INSERT INTO order_outbox (event_id) VALUES (:e)"), {"e": event_id})
     return "new" if latest is None else "updated"
 
@@ -185,8 +205,9 @@ async def project(
     menu_ids: dict[str, UUID],
     force: bool = False,
 ) -> str:
-    """Upsert the order from an event. Only moves forward (newer event id wins) unless
-    force (replay). Order ids stay stable, so anything referencing an order survives."""
+    """Upsert the order from an event. Only moves forward: a newer event id wins, and with
+    force (replay) the same event id is re-applied too, but never an older one, so a replay
+    racing a live projection can't regress the order. Order ids stay stable."""
     items = payload["items"]
     subtotal = sum(i["line_total_cents"] for i in items)
     values = {
@@ -207,7 +228,11 @@ async def project(
     stmt = stmt.on_conflict_do_update(
         index_elements=["tenant_id", "source", "external_id"],
         set_={**{k: stmt.excluded[k] for k in values}, "updated_at": literal_column("now()")},
-        where=None if force else Order.event_id < stmt.excluded.event_id,
+        where=(
+            Order.event_id <= stmt.excluded.event_id
+            if force
+            else Order.event_id < stmt.excluded.event_id
+        ),
     )
     # xmax = 0 only for a freshly inserted row: tells "new" from "updated" in one round trip.
     row = (

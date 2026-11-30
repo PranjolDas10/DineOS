@@ -89,6 +89,34 @@ async def test_sequence_drops_late_and_repeated_versions(make_tenant: MakeTenant
     assert await tip_of(tenant) == 800
 
 
+async def test_unchanged_content_still_raises_the_sequence(make_tenant: MakeTenant) -> None:
+    """v1 = A, v3 = A (no change), then v2 = B arrives late: B is older than v3, so stale."""
+    tenant = await make_tenant()
+    assert await ingest(tenant, payload(600), sequence=1) == "new"
+    assert await ingest(tenant, payload(600), sequence=3) == "duplicate"
+    assert await ingest(tenant, payload(800), sequence=2) == "stale"
+    await project_pending(tenant)
+    assert await tip_of(tenant) == 600
+
+
+async def test_replay_never_moves_an_order_backwards(make_tenant: MakeTenant) -> None:
+    """A replay that read an older event before a live projection applied a newer one."""
+    tenant = await make_tenant()
+    await ingest(tenant, payload(600))
+    await ingest(tenant, payload(800))
+    await project_pending(tenant)
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, tenant)
+        oldest = (
+            await session.execute(text("SELECT id, payload FROM order_events ORDER BY id LIMIT 1"))
+        ).one()
+        result = await service.project(
+            session, "dineos", dict(oldest.payload), oldest.id, {}, force=True
+        )
+    assert result == "stale"
+    assert await tip_of(tenant) == 800
+
+
 async def test_broker_down_keeps_the_outbox(
     make_tenant: MakeTenant, monkeypatch: pytest.MonkeyPatch
 ) -> None:

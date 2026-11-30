@@ -11,6 +11,9 @@ Celery, and deletes them in one transaction: a broker outage leaves them in plac
 order_events loses its unique content hash: a change back to an earlier version (A -> B -> A)
 is a real new version. Dedup is now "same content as the order's latest event", plus, for
 sources that send one, the sender's sequence number (order_events.sequence).
+
+Downgrade is lossy: it drops pickup/DoorDash connections, and re-adding the unique content
+hash fails once an order has gone A -> B -> A (delete the older duplicate events first).
 """
 
 from alembic import op

@@ -32,7 +32,7 @@ class PickupItem(BaseModel):
 
 class PickupOrder(BaseModel):
     order_id: Annotated[str, StringConstraints(min_length=1, max_length=100)]
-    version: int = Field(ge=1)
+    version: int = Field(ge=1, le=2**62)  # stored as bigint
     placed_at: AwareDatetime
     status: Literal["completed", "cancelled"] = "completed"
     tax_cents: int = Field(default=0, ge=0)
