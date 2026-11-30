@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { connection } from "next/server";
 import { ChartNoAxesColumn, ReceiptText, ShieldCheck } from "lucide-react";
 
@@ -27,6 +28,12 @@ export default async function LoginPage() {
           <h1 className="text-3xl font-semibold text-balance">Sign in to your restaurant</h1>
           <p className="mt-2 text-fg-muted">Food cost, profit by channel and the week&apos;s numbers.</p>
           <LoginForm demo={process.env.DEMO_LOGIN === "1"} />
+          <p className="mt-6 text-sm text-fg-muted">
+            New to DineOS?{" "}
+            <Link href="/signup" className="link font-medium text-fg">
+              Create your restaurant
+            </Link>
+          </p>
         </div>
       </div>
       <aside className="hidden place-items-center border-l border-line bg-bg px-12 lg:grid">

@@ -6,6 +6,7 @@ import { api, me as whoAmI } from "@/lib/api";
 import { logout } from "../actions";
 import { CommandMenu } from "./command-menu";
 import { AlertsBell, Nav } from "./nav";
+import { RestaurantSwitcher } from "./restaurant-switcher";
 import { ThemeToggle } from "./theme-toggle";
 
 // Sidebar at laptop width (owner at night). On a phone: a slim top bar and a bottom tab bar in
@@ -33,31 +34,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Mark /> DineOS
         </p>
         <div className="ml-auto w-32 lg:ml-0 lg:w-auto">
-          <CommandMenu />
+          <CommandMenu role={me.role} current={me.tenant_id} restaurants={me.memberships} />
         </div>
         <AlertsBell unread={unread} />
         <nav
           aria-label="Main"
           className="fixed inset-x-0 bottom-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:static lg:border-0 lg:bg-transparent lg:pb-0"
         >
-          <Nav counts={{ "/alerts": unread }} />
+          <Nav role={me.role} counts={{ "/alerts": unread }} />
         </nav>
-        <div className="hidden lg:mt-auto lg:grid lg:gap-3 lg:border-t lg:border-line lg:pt-3">
-          <div className="hidden items-center gap-2.5 px-1.5 lg:flex">
-            <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-accent-soft text-sm font-semibold text-accent-text">
-              {me.restaurant.slice(0, 1).toUpperCase()}
-            </span>
-            <p className="min-w-0 text-sm">
-              <span className="block truncate font-medium" title={me.restaurant}>
-                {me.restaurant}
-              </span>
-              {me.email && (
-                <span className="block truncate text-fg-muted" title={me.email}>
-                  {me.email}
-                </span>
-              )}
-            </p>
-          </div>
+        <div className="hidden lg:mt-auto lg:grid lg:grid-cols-[minmax(0,1fr)] lg:gap-3 lg:border-t lg:border-line lg:pt-3">
+          <RestaurantSwitcher current={me.tenant_id} email={me.email} role={me.role} restaurants={me.memberships} />
           <div className="flex items-center gap-2 lg:justify-between">
             <form action={logout}>
               <button

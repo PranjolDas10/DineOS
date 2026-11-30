@@ -18,8 +18,10 @@ function refreshOnce(token: string): Promise<Tokens | null> {
 }
 
 export async function proxy(request: NextRequest) {
-  const onLogin = request.nextUrl.pathname === "/login";
-  if (onLogin || request.cookies.has(ACCESS)) return NextResponse.next();
+  // Signed-out pages: sign in, create a restaurant, accept an invite.
+  const path = request.nextUrl.pathname;
+  const isPublic = path === "/login" || path === "/signup" || path.startsWith("/invite/");
+  if (isPublic || request.cookies.has(ACCESS)) return NextResponse.next();
 
   const refresh = request.cookies.get(REFRESH)?.value;
   const tokens = refresh ? await refreshOnce(refresh) : null;
@@ -29,7 +31,10 @@ export async function proxy(request: NextRequest) {
     return response;
   }
   // Hand the new access token to this request's server components, and the browser for the next.
+  // Both: a server action in this request (e.g. switching restaurants) must not send the spent
+  // refresh token, which the API would treat as reuse and revoke the session.
   request.cookies.set(ACCESS, tokens.access_token);
+  request.cookies.set(REFRESH, tokens.refresh_token);
   const response = NextResponse.next({ request: { headers: request.headers } });
   storeTokens(response.cookies, tokens);
   return response;

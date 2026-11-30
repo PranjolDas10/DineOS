@@ -2,17 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, Moon, Search, Sun, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, LogOut, Moon, Plus, Search, Sun, type LucideIcon } from "lucide-react";
 
-import { logout } from "../actions";
-import { GROUPS } from "./nav";
+import { logout, switchRestaurant } from "../actions";
+import { groupsFor, type Role } from "./nav";
 import { setTheme } from "./theme-toggle";
 
 type Command = { label: string; hint: string; icon: LucideIcon; run: () => void };
 
 /** Ctrl/Cmd+K: jump to any page or run an action without the mouse. A native <dialog> gives
  * the focus trap, Esc and the inert page; the list is a filtered array with a roving highlight. */
-export function CommandMenu() {
+export type Restaurant = { tenant_id: string; restaurant: string };
+
+export function CommandMenu({ role, current, restaurants }: { role: Role; current: string; restaurants: Restaurant[] }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
@@ -36,12 +38,24 @@ export function CommandMenu() {
   }, []);
 
   const commands: Command[] = [
-    ...GROUPS.flatMap((g) => g.links).map((l) => ({
-      label: l.label,
-      hint: l.hint,
-      icon: l.icon,
-      run: () => router.push(l.href),
-    })),
+    ...groupsFor(role)
+      .flatMap((g) => g.links)
+      .map((l) => ({
+        label: l.label,
+        hint: l.hint,
+        icon: l.icon,
+        run: () => router.push(l.href),
+      })),
+    // On a phone this is the restaurant switcher (the sidebar's lives at laptop width).
+    ...restaurants
+      .filter((r) => r.tenant_id !== current)
+      .map((r) => ({
+        label: `Switch to ${r.restaurant}`,
+        hint: "Open another restaurant",
+        icon: ArrowLeftRight,
+        run: () => void switchRestaurant(r.tenant_id),
+      })),
+    { label: "Add a restaurant", hint: "Create another restaurant on this account", icon: Plus, run: () => router.push("/signup") },
     { label: "Light theme", hint: "Switch the dashboard to light", icon: Sun, run: () => setTheme("light") },
     { label: "Dark theme", hint: "Switch the dashboard to dark", icon: Moon, run: () => setTheme("dark") },
     { label: "Sign out", hint: "End this session", icon: LogOut, run: () => void logout() },
