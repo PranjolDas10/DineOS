@@ -86,7 +86,8 @@ async def create_receipt(
 async def list_receipts(
     session: TenantSession, cursor: UUID | None = None, limit: Limit = 50
 ) -> Any:
-    return await crud.page(session, Receipt, cursor, limit)
+    """Newest first; pass `next_cursor` back as `cursor` for the next, older page."""
+    return await crud.page(session, Receipt, cursor, limit, newest_first=True)
 
 
 @router.get("/{receipt_id}", response_model=ReceiptDetail, dependencies=[Managers])

@@ -4,12 +4,14 @@ Claude API: tests replace `extract`, so CI never calls (or pays for) the real mo
 import base64
 import logging
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal, cast
 
 import anthropic
 from anthropic.types import MessageParam
 from pydantic import BaseModel, Field
 
+from app.config import settings
 from app.observability import LLM_TOKENS
 
 log = logging.getLogger(__name__)
@@ -57,6 +59,50 @@ class Result:
 
 class Unreadable(Exception):
     """Permanent: retrying the same image won't help (refusal, or output cut off)."""
+
+
+def fake_enabled() -> bool:
+    """Dev only: no API key AND DEV_FAKE_EXTRACTOR set. A real key always wins, so setting the
+    flag by mistake in production changes nothing."""
+    return settings.dev_fake_extractor and not settings.anthropic_api_key
+
+
+def fake_result(model: str) -> Result:
+    """A canned receipt (one shaky line, a wrong total) so a local scan reaches the review screen.
+    Not cached and not an eval sample: the harness calls `extract`, which never returns this."""
+    lines = [
+        ExtractedLine(
+            description="Basmati rice 20 lb",
+            quantity=1,
+            unit="each",
+            unit_price_cents=4130,
+            line_total_cents=4130,
+            confidence=0.96,
+        ),
+        ExtractedLine(
+            description="Onion yellow jumbo",
+            quantity=50,
+            unit="lb",
+            unit_price_cents=114,
+            line_total_cents=5720,
+            confidence=0.93,
+        ),
+        ExtractedLine(
+            description="GHEE 1.6KG",
+            quantity=3,
+            unit="each",
+            unit_price_cents=1799,
+            line_total_cents=5397,
+            confidence=0.58,
+        ),
+    ]
+    found = Extraction(
+        supplier_name="Dev Supplier (fake)",
+        receipt_date=date.today().isoformat(),
+        total_cents=15300,
+        lines=lines,
+    )
+    return Result(found, f"{model} (dev fake)", 0, 0)
 
 
 async def extract(image: bytes, media_type: str, model: str) -> Result:

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { parseDollars } from "../src/lib/format";
+import { parseDollars, quantity } from "../src/lib/format";
 import { suggestIngredient, toBase } from "../src/lib/units";
 
 // Pure functions behind the receipt review: no browser needed.
@@ -30,4 +30,15 @@ test("parses dollar amounts to cents", () => {
   expect(parseDollars("1.005")).toBeNull();
   expect(parseDollars("-3")).toBeNull();
   expect(parseDollars("")).toBeNull();
+});
+
+test("reads stock amounts in the unit a person says", () => {
+  expect(quantity("22680.000", "g")).toBe("22.7 kg");
+  expect(quantity("450", "g")).toBe("450 g");
+  expect(quantity("1500", "ml")).toBe("1.5 L");
+  expect(quantity("6", "each")).toBe("6 each");
+  expect(quantity("2500", "each")).toBe("2,500 each"); // only grams and ml scale up
+  expect(quantity("-250", "g", true)).toBe("\u2212250 g");
+  expect(quantity("250", "g", true)).toBe("+250 g");
+  expect(quantity("0", "g", true)).toBe("0 g");
 });

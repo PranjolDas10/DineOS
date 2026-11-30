@@ -268,7 +268,7 @@ Open <http://localhost:3000>. With `DEMO_LOGIN=1` the sign-in form is prefilled 
 
 Demo dates are relative to the day you seed. To refresh an old demo: `... run --rm migrate python -m app.seed --reset`.
 
-To parse real receipt photos, set `ANTHROPIC_API_KEY` before `up`; without it, parse jobs retry with backoff and everything else works. To turn on push, set `FCM_SERVICE_ACCOUNT_JSON` (see the Android repo for the app side). Delivery webhooks read `UBER_EATS_CLIENT_ID` / `UBER_EATS_CLIENT_SECRET` and per-integration secrets; they are empty by default.
+To parse real receipt photos, set `ANTHROPIC_API_KEY` before `up`; without it, parse jobs retry with backoff and everything else works. For local scans without a key, set `DEV_FAKE_EXTRACTOR=1`: the worker then returns a canned receipt (ignored once a key is set; never use it in production). To turn on push, set `FCM_SERVICE_ACCOUNT_JSON` (see the Android repo for the app side). Delivery webhooks read `UBER_EATS_CLIENT_ID` / `UBER_EATS_CLIENT_SECRET` and per-integration secrets; they are empty by default.
 
 <details>
 <summary><b>Develop without Docker for the app code</b></summary>

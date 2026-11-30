@@ -32,3 +32,12 @@ export function parseDollars(text: string): number | null {
 
 const plain = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 export const amount = (n: number) => plain.format(n);
+
+/** A stock amount in its base unit, read like a person would: 22680 g -> "22.7 kg", 1500 ml ->
+ * "1.5 L", 6 each -> "6 each". `signed` adds + or − (a change, not a level). */
+export function quantity(q: string | number, unit: string, signed = false): string {
+  const n = Number(q);
+  const big = Math.abs(n) >= 1000 && unit !== "each";
+  const text = `${amount(Math.abs(big ? n / 1000 : n))} ${big ? (unit === "g" ? "kg" : "L") : unit}`;
+  return n < 0 ? `−${text}` : signed && n > 0 ? `+${text}` : text;
+}
