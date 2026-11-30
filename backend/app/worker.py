@@ -24,7 +24,7 @@ from app.receipts import service as _receipts  # noqa: F401
 POLL_SECONDS = 1.0
 # Uber cancels an order nobody accepted within 11.5 minutes, and accepting happens in this
 # job: it must not wait behind a ledger backlog (measured: docs/architecture.md, load test).
-URGENT = ["sync_uber_eats_order"]
+URGENT = ["sync_uber_eats_order"]  # has its own claim index (migration 0020)
 log = logging.getLogger(__name__)
 
 
