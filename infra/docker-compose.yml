@@ -12,6 +12,8 @@ x-backend-env: &backend-env
   AWS_SECRET_ACCESS_KEY: dev
   AWS_DEFAULT_REGION: us-east-1
   REDIS_URL: redis://redis:6379/0
+  # Celery broker for order ingestion: its own database, so flushing the cache keeps the queue.
+  CELERY_BROKER_URL: redis://redis:6379/1
 
 services:
   postgres:
@@ -75,6 +77,8 @@ services:
       # Uber Eats app. Empty = integration off; the API needs the secret to verify webhooks.
       UBER_EATS_CLIENT_ID: ${UBER_EATS_CLIENT_ID:-}
       UBER_EATS_CLIENT_SECRET: ${UBER_EATS_CLIENT_SECRET:-}
+      # DoorDash Marketplace webhook Authorization value. Empty = DoorDash off.
+      DOORDASH_WEBHOOK_SECRET: ${DOORDASH_WEBHOOK_SECRET:-}
       # FCM push key (see backend/.env.example). Empty = push off.
       FCM_SERVICE_ACCOUNT_JSON: ${FCM_SERVICE_ACCOUNT_JSON:-}
     ports:
@@ -104,7 +108,20 @@ services:
       api:
         condition: service_healthy
 
-  # Background jobs (receipt parsing). Scale with: docker compose up --scale worker=3
+  # Order ingestion: projects order events the worker's outbox relay publishes (Redis broker).
+  # Scale with: docker compose up --scale celery=3 (an advisory lock per order keeps them apart).
+  celery:
+    build: ../backend
+    command: ["celery", "-A", "app.orders.tasks", "worker", "--loglevel=INFO", "--concurrency=2"]
+    environment: *backend-env
+    depends_on:
+      redis:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+
+  # Background jobs (receipt parsing, ledger, stock) and the order outbox relay.
+  # Scale with: docker compose up --scale worker=3
   worker:
     build: ../backend
     command: ["python", "-m", "app.worker"]
@@ -118,6 +135,8 @@ services:
       # The worker sends the pushes; the API only queues them.
       FCM_SERVICE_ACCOUNT_JSON: ${FCM_SERVICE_ACCOUNT_JSON:-}
     depends_on:
+      redis:
+        condition: service_started
       migrate:
         condition: service_completed_successfully
       storage-init:

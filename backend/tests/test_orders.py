@@ -90,6 +90,7 @@ async def run_import(
     async with SessionLocal() as session, session.begin():  # the job, run directly
         await set_tenant(session, tenant_id)
         await service.import_sales(session, {"import_id": created.json()["id"]})
+        await service.project_pending(session)  # what the Celery task does, in-process
     return (await client.get(f"/v1/imports/{created.json()['id']}", headers=h)).json()
 
 

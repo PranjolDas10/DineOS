@@ -1,12 +1,17 @@
-"""Order inbox: idempotent ingestion of POS / delivery-platform sales exports.
+"""Order inbox: idempotent ingestion of POS / delivery-platform orders.
 
-Four layers make re-imports and retries harmless:
+Flow: a handler (CSV import job, webhook) records each order version as an event plus an
+outbox row, in one transaction. The relay (orders/tasks.py) hands outbox rows to Celery, and
+a Celery task projects the event into orders/order_items and publishes it to the live feed.
+
+Four layers make re-imports, retries and redeliveries harmless:
 1. A retried POST /v1/imports with the same id enqueues nothing new.
-2. order_events is unique on (source, external_id, content hash): an order seen before with
-   the same content is a duplicate, stored once.
+2. ingest() drops a version equal to the order's latest one (a re-import, a redelivered
+   webhook) and, for senders with a sequence number, one at or below the highest seen.
+   A change back to earlier content (A -> B -> A) is a real version and is kept.
 3. The order projection only moves forward: an event older than the one already applied
    (by event id, which is time-ordered) can't overwrite a newer version.
-4. Every job is safe to run twice, because 2 and 3 hold inside it.
+4. Every job and task is safe to run twice, because 2 and 3 hold inside it.
 """
 
 import asyncio
@@ -65,14 +70,32 @@ async def import_sales(session: AsyncSession, payload: dict[str, Any]) -> None:
         imp.status, imp.error = "failed", str(exc)[:2000]  # permanent: retrying won't fix the file
         return
 
-    names = {item.name for order in orders for item in order.items}
-    menu_ids = await menu.menu_item_ids_by_name(session, names)
+    # One lock for the whole file instead of one per order: an export with thousands of
+    # orders would otherwise exhaust Postgres's lock table (max_locks_per_transaction).
+    # CSV sources only ever arrive through imports, so this lock covers every writer.
+    await _lock(session, f"import:{imp.source}")
     counts: Counter[str] = Counter()
     for order in orders:
-        counts[await ingest(session, imp.source, order.payload(), imp.id, menu_ids)] += 1
+        counts[await ingest(session, imp.source, order.payload(), imp.id, locked=True)] += 1
     imp.status, imp.error = "imported", None
     imp.orders_new, imp.orders_updated = counts["new"], counts["updated"]
     imp.duplicates = counts["duplicate"] + counts["stale"]
+
+
+async def _lock(session: AsyncSession, key: str) -> None:
+    """Transaction-scoped advisory lock, per restaurant (the key includes the tenant)."""
+    await session.execute(
+        text(
+            "SELECT pg_advisory_xact_lock("
+            "hashtextextended(current_setting('app.tenant_id') || ':' || :k, 0))"
+        ),
+        {"k": key},
+    )
+
+
+async def lock_order(session: AsyncSession, source: str, external_id: str) -> None:
+    """Serialize work on one order (ingest, projection, replay) until the transaction ends."""
+    await _lock(session, f"order:{source}:{external_id}")
 
 
 async def ingest(
@@ -80,26 +103,98 @@ async def ingest(
     source: str,
     payload: dict[str, Any],
     import_id: UUID | None,
-    menu_ids: dict[str, UUID],
+    sequence: int | None = None,
+    locked: bool = False,
 ) -> str:
-    """Store one order version as an event and project it. Returns new / updated /
-    duplicate (same content seen before) / stale (an older version than the current one)."""
-    body = json.dumps(payload, sort_keys=True).encode()
+    """Record one order version as an event and queue its projection (outbox). Returns new /
+    updated / duplicate (same as the latest version) / stale (sequence below the highest).
+    sequence: the sender's revision number, for senders that have one (pickup webhooks)."""
+    external_id = payload["external_id"]
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).digest()
+    if not locked:
+        await lock_order(session, source, external_id)
+    latest = (
+        await session.execute(
+            select(OrderEvent.content_sha256, func.max(OrderEvent.sequence).over())
+            .where(OrderEvent.source == source, OrderEvent.external_id == external_id)
+            .order_by(OrderEvent.id.desc())
+            .limit(1)
+        )
+    ).one_or_none()
+    same = False
+    if latest is not None:
+        latest_digest, max_sequence = latest
+        if sequence is not None and max_sequence is not None and sequence <= max_sequence:
+            return "duplicate" if sequence == max_sequence else "stale"
+        same = latest_digest == digest
+        if same and sequence is None:
+            return "duplicate"
     event_id = await session.scalar(
-        pg_insert(OrderEvent)
+        insert(OrderEvent)
         .values(
             source=source,
-            external_id=payload["external_id"],
-            content_sha256=hashlib.sha256(body).digest(),
+            external_id=external_id,
+            content_sha256=digest,
             payload=payload,
             import_id=import_id,
+            sequence=sequence,
         )
-        .on_conflict_do_nothing()
         .returning(OrderEvent.id)
     )
-    if event_id is None:
+    if same:
+        # Unchanged content at a higher sequence: nothing to project, but the event records
+        # the new high-water mark, so an older, different version arriving late is stale.
         return "duplicate"
-    return await project(session, source, payload, event_id, menu_ids)
+    await session.execute(text("INSERT INTO order_outbox (event_id) VALUES (:e)"), {"e": event_id})
+    return "new" if latest is None else "updated"
+
+
+async def project_event(session: AsyncSession, event_id: UUID) -> dict[str, Any] | None:
+    """Project one stored event (the Celery task's body). Returns the order as the live feed
+    shows it, or None if nothing changed (a stale or already-applied event, or an event that
+    no longer exists). Safe to run any number of times."""
+    event = await session.get(OrderEvent, event_id)
+    if event is None:
+        return None
+    await lock_order(session, event.source, event.external_id)
+    payload = event.payload
+    menu_ids = await menu.menu_item_ids_by_name(session, {i["name"] for i in payload["items"]})
+    result = await project(session, event.source, payload, event.id, menu_ids)
+    if result == "stale":
+        return None
+    order = (
+        await session.execute(
+            select(Order).where(
+                Order.source == event.source, Order.external_id == event.external_id
+            )
+        )
+    ).scalar_one()
+    return {"result": result, "event_id": str(event.id), "order": feed_order(order)}
+
+
+def feed_order(order: Order) -> dict[str, Any]:
+    """An order as the live feed carries it (the same fields as GET /v1/orders items)."""
+    return {
+        "id": str(order.id),
+        "source": order.source,
+        "external_id": order.external_id,
+        "channel": order.channel,
+        "status": order.status,
+        "placed_at": order.placed_at.isoformat(),
+        "subtotal_cents": order.subtotal_cents,
+        "tax_cents": order.tax_cents,
+        "tip_cents": order.tip_cents,
+        "total_cents": order.total_cents,
+    }
+
+
+async def project_pending(session: AsyncSession) -> int:
+    """Project this tenant's outbox in-process, without the broker (seed and tests)."""
+    ids = list(await session.scalars(text("SELECT event_id FROM order_outbox ORDER BY event_id")))
+    for event_id in ids:
+        await project_event(session, event_id)
+    await session.execute(text("DELETE FROM order_outbox WHERE event_id = ANY(:i)"), {"i": ids})
+    return len(ids)
 
 
 async def project(
@@ -110,8 +205,9 @@ async def project(
     menu_ids: dict[str, UUID],
     force: bool = False,
 ) -> str:
-    """Upsert the order from an event. Only moves forward (newer event id wins) unless
-    force (replay). Order ids stay stable, so anything referencing an order survives."""
+    """Upsert the order from an event. Only moves forward: a newer event id wins, and with
+    force (replay) the same event id is re-applied too, but never an older one, so a replay
+    racing a live projection can't regress the order. Order ids stay stable."""
     items = payload["items"]
     subtotal = sum(i["line_total_cents"] for i in items)
     values = {
@@ -132,7 +228,11 @@ async def project(
     stmt = stmt.on_conflict_do_update(
         index_elements=["tenant_id", "source", "external_id"],
         set_={**{k: stmt.excluded[k] for k in values}, "updated_at": literal_column("now()")},
-        where=None if force else Order.event_id < stmt.excluded.event_id,
+        where=(
+            Order.event_id <= stmt.excluded.event_id
+            if force
+            else Order.event_id < stmt.excluded.event_id
+        ),
     )
     # xmax = 0 only for a freshly inserted row: tells "new" from "updated" in one round trip.
     row = (

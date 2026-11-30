@@ -10,10 +10,17 @@ lock on the order id), and each one reads the latest state at the moment it runs
 snapshots are applied in the order they were fetched, each at least as new as the last, and
 the order inbox's own rule (a newer event id wins, see orders/service.py) never sees them out
 of order. Duplicate webhooks are dropped by event id before any work is queued.
+
+Pickup and DoorDash push the whole order in the webhook, so their handlers ingest it directly
+(event + outbox row in the request's transaction) and answer. Pickup carries a version number
+per order, so a late redelivery of an older version is dropped as stale; DoorDash sends an
+order once (OrderCreate), so it is version 1 and every retry is a duplicate.
 """
 
+import hmac
 import json
 import logging
+import secrets
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -25,8 +32,7 @@ from app import jobs
 from app.api import Problem
 from app.config import settings
 from app.db import SessionLocal, set_tenant
-from app.integrations import uber_eats
-from app.menu import service as menu
+from app.integrations import doordash, pickup, uber_eats
 from app.orders import service as orders
 
 log = logging.getLogger(__name__)
@@ -148,47 +154,112 @@ async def sync_uber_eats_order(session: AsyncSession, payload: dict[str, Any]) -
         {"k": f"{SOURCE}:{order_id}"},
     )
     order = await uber_eats.get_order(order_id)
-    canonical = to_order_payload(order)
-    menu_ids = await menu.menu_item_ids_by_name(session, {i["name"] for i in canonical["items"]})
-    await orders.ingest(session, SOURCE, canonical, None, menu_ids)
+    await orders.ingest(session, SOURCE, to_order_payload(order), None)
     if payload.get("accept") and order.get("current_state") == "CREATED":
         # Last, so a failed ingest never accepts an order we didn't record. If the commit
         # fails after this, the retry refetches, sees ACCEPTED and doesn't accept again.
         await uber_eats.accept_order(order_id)
 
 
-async def list_integrations(session: AsyncSession) -> list[dict[str, Any]]:
-    rows = await session.execute(
-        text(
-            "SELECT id, provider, external_store_id, auto_accept, created_at"
-            " FROM integrations ORDER BY id"
+async def receive_pickup(tenant_id: UUID, body: bytes, signature: str | None) -> str:
+    """The restaurant's own site / phone system: HMAC-signed with its per-restaurant secret.
+    Returns new / updated / duplicate / stale, so the sender can log what happened."""
+    async with SessionLocal() as session, session.begin():
+        found = (
+            await session.execute(
+                text("SELECT tenant_id, secret FROM integration_for_store(:p, :s)"),
+                {"p": pickup.SOURCE, "s": str(tenant_id)},
+            )
+        ).one_or_none()
+        if found is None or not found.secret:
+            raise Problem(404, "Pickup orders are not connected for this restaurant.")
+        if not uber_eats.verify_signature(body, signature, found.secret):  # same HMAC scheme
+            raise Problem(401, "Invalid webhook signature.")
+        order = pickup.parse(body)
+        await set_tenant(session, found.tenant_id)
+        return await orders.ingest(
+            session, pickup.SOURCE, pickup.to_order_payload(order), None, order.version
         )
-    )
+
+
+async def receive_doordash(body: bytes, authorization: str | None) -> None:
+    """DoorDash Marketplace order webhook. A 200 tells DoorDash the order succeeded (their
+    synchronous confirmation), so this answers only after the order is recorded."""
+    expected = settings.doordash_webhook_secret
+    if not expected:
+        raise Problem(503, "DoorDash is not configured on this server.")
+    given = (authorization or "").encode("latin-1", "replace")
+    if not hmac.compare_digest(given, expected.encode()):
+        raise Problem(401, "Invalid webhook authorization.")
+    try:
+        event = json.loads(body)
+    except ValueError:
+        raise Problem(400, "Body is not JSON.") from None
+    if not isinstance(event, dict) or (event.get("event") or {}).get("type") != "OrderCreate":
+        return  # other events: acknowledged, not used
+    try:
+        order = event["order"]
+        store_id = doordash.store_id(order)
+        canonical = doordash.to_order_payload(order, datetime.now(UTC))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise Problem(400, "Malformed DoorDash order.") from None
+    async with SessionLocal() as session, session.begin():
+        found = (
+            await session.execute(
+                text("SELECT tenant_id FROM integration_for_store(:p, :s)"),
+                {"p": doordash.SOURCE, "s": store_id},
+            )
+        ).one_or_none()
+        if found is None:
+            # A non-2xx tells DoorDash the order failed, which is true: nobody will cook it.
+            log.warning("doordash webhook for unknown store %s", store_id)
+            raise Problem(404, "Store is not connected.")
+        await set_tenant(session, found.tenant_id)
+        # Sequence 1: OrderCreate comes once per order, so a retry (its placed_at is the new
+        # receive time, so its content differs) is still a duplicate.
+        await orders.ingest(session, doordash.SOURCE, canonical, None, sequence=1)
+
+
+PROVIDERS = (SOURCE, doordash.SOURCE, pickup.SOURCE)
+COLUMNS = "id, provider, external_store_id, auto_accept, secret, created_at"
+
+
+async def list_integrations(session: AsyncSession) -> list[dict[str, Any]]:
+    rows = await session.execute(text(f"SELECT {COLUMNS} FROM integrations ORDER BY id"))
     return [dict(r._mapping) for r in rows]
 
 
 async def connect(
-    session: AsyncSession, provider: str, external_store_id: str, auto_accept: bool
+    session: AsyncSession,
+    tenant_id: UUID,
+    provider: str,
+    external_store_id: str | None,
+    auto_accept: bool,
 ) -> dict[str, Any]:
-    """Idempotent: connecting the same store again returns the existing connection."""
-    if provider != SOURCE:
-        raise Problem(422, f"Unknown provider; supported: {SOURCE}.")
-    cols = "id, provider, external_store_id, auto_accept, created_at"
+    """Idempotent: connecting the same store again returns the existing connection.
+    Pickup has no platform store: it is keyed by the restaurant and gets a signing secret."""
+    if provider not in PROVIDERS:
+        raise Problem(422, f"Unknown provider; supported: {', '.join(PROVIDERS)}.")
+    secret = None
+    if provider == pickup.SOURCE:
+        external_store_id, secret = str(tenant_id), secrets.token_urlsafe(32)
+    elif not external_store_id:
+        raise Problem(422, "external_store_id is required for this provider.")
     row = (
         await session.execute(
             text(
-                "INSERT INTO integrations (provider, external_store_id, auto_accept)"
-                " VALUES (:p, :s, :a) ON CONFLICT (provider, external_store_id) DO NOTHING"
-                f" RETURNING {cols}"
+                "INSERT INTO integrations (provider, external_store_id, auto_accept, secret)"
+                " VALUES (:p, :s, :a, :k) ON CONFLICT (provider, external_store_id) DO NOTHING"
+                f" RETURNING {COLUMNS}"
             ),
-            {"p": provider, "s": external_store_id, "a": auto_accept},
+            {"p": provider, "s": external_store_id, "a": auto_accept, "k": secret},
         )
     ).one_or_none()
     if row is None:
         row = (
             await session.execute(
                 text(
-                    f"SELECT {cols} FROM integrations"
+                    f"SELECT {COLUMNS} FROM integrations"
                     " WHERE provider = :p AND external_store_id = :s"
                 ),
                 {"p": provider, "s": external_store_id},

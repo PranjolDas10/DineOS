@@ -27,6 +27,7 @@ class OrderEvent(Entity):
     content_sha256: Mapped[bytes]
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
     import_id: Mapped[UUID | None]
+    sequence: Mapped[int | None]
     received_at: Mapped[datetime]
 
 
