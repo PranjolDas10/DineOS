@@ -28,7 +28,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from app import jobs, storage
 from app.alerts import service as alerts
 from app.auth.cli import create_owner
+from app.auth.service import hash_password
 from app.auth.tokens import issue_access
+from app.checklists import service as checklists
 from app.config import MigrationSettings
 from app.db import SessionLocal, set_tenant
 from app.inventory import service as inventory
@@ -38,6 +40,7 @@ from app.menu import service as menu
 from app.orders import service as orders
 
 EMAIL = "demo@dineos.dev"
+STAFF_EMAIL = "staff@dineos.dev"
 TZ = "America/New_York"
 DAYS = 28
 
@@ -198,19 +201,39 @@ async def seed(password: str, reset: bool = False) -> None:
     today = datetime.now(tz).date()
     owner = create_async_engine(MigrationSettings().migration_database_url)
     async with owner.begin() as conn:
-        existing = await conn.scalar(
-            text("SELECT tenant_id FROM users WHERE email = :e"), {"e": EMAIL}
+        existing = set(
+            await conn.scalars(
+                text(
+                    "SELECT m.tenant_id FROM memberships m JOIN users u ON u.id = m.user_id"
+                    " WHERE lower(u.email) = ANY(:e)"
+                ),
+                {"e": [EMAIL, STAFF_EMAIL]},
+            )
         )
         if existing and not reset:
             raise SystemExit(f"{EMAIL} already exists; pass --reset to reseed the demo.")
-        if existing:
-            await _delete_tenant(conn, existing)
-    await owner.dispose()
-    await create_owner("Curry Original (demo)", EMAIL, password, TZ)
-    async with SessionLocal() as session:
-        tenant = await session.scalar(
-            text("SELECT tenant_id FROM auth_user_by_email(:e)"), {"e": EMAIL}
+        for tenant_id in existing:
+            await _delete_tenant(conn, tenant_id)
+        await conn.execute(
+            text("DELETE FROM users WHERE lower(email) = ANY(:e)"), {"e": [EMAIL, STAFF_EMAIL]}
         )
+    tenant = await create_owner("Curry Original (demo)", EMAIL, password, TZ)
+    # A second, newly opened location: the restaurant switcher has somewhere to go.
+    second = await create_owner("Curry Original Downtown (demo)", EMAIL, password, TZ)
+    async with owner.begin() as conn:
+        # A staff login for the role-aware views: checklists, stock, waste, scanning; no money.
+        staff_id = await conn.scalar(
+            text("INSERT INTO users (email, password_hash) VALUES (:e, :h) RETURNING id"),
+            {"e": STAFF_EMAIL, "h": hash_password(password)},
+        )
+        await conn.execute(
+            text("INSERT INTO memberships (tenant_id, user_id, role) VALUES (:t, :u, 'staff')"),
+            {"t": tenant, "u": staff_id},
+        )
+    await owner.dispose()
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, second)
+        await checklists.create_default_template(session)
 
     headers = {"Authorization": f"Bearer {issue_access(uuid.uuid4(), tenant, 'owner')}"}
     async with AsyncClient(

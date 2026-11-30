@@ -7,9 +7,10 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from app.api import Limit, Problem
-from app.auth.service import TenantSession
+from app.auth.service import MANAGERS, Claims, TenantSession
 
 router = APIRouter(prefix="/v1/alerts", tags=["alerts"])
+PRICE_ALERT = "price_change"
 
 
 class AlertOut(BaseModel):
@@ -26,12 +27,18 @@ class AlertList(BaseModel):
 
 
 @router.get("", response_model=AlertList)
-async def list_alerts(session: TenantSession, unread: bool = False, limit: Limit = 50) -> Any:
-    """Newest first. ponytail: no cursor; the Today screen shows the latest few."""
+async def list_alerts(
+    session: TenantSession, claims: Claims, unread: bool = False, limit: Limit = 50
+) -> Any:
+    """Newest first. Staff don't see price alerts (they carry costs).
+    ponytail: no cursor; the Today screen shows the latest few."""
+    where = ["read_at IS NULL"] if unread else []
+    if claims["role"] not in MANAGERS:
+        where.append(f"kind <> '{PRICE_ALERT}'")
     rows = await session.execute(
         text(
             "SELECT id, kind, title, body, read_at, created_at FROM alerts"
-            + (" WHERE read_at IS NULL" if unread else "")
+            + (" WHERE " + " AND ".join(where) if where else "")
             + " ORDER BY id DESC LIMIT :n"
         ),
         {"n": limit},

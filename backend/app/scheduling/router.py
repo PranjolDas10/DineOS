@@ -7,7 +7,7 @@ from pydantic import AwareDatetime
 
 from app import crud
 from app.api import Limit, Page, etag, if_match
-from app.auth.service import TenantSession
+from app.auth.service import Managers, TenantSession
 from app.scheduling import service
 from app.scheduling.models import Shift, Staff
 from app.scheduling.schemas import (
@@ -21,7 +21,8 @@ from app.scheduling.schemas import (
     StaffUpdate,
 )
 
-router = APIRouter(prefix="/v1", tags=["scheduling"])
+# Money (costs, sales, wages): owners and managers only.
+router = APIRouter(prefix="/v1", tags=["scheduling"], dependencies=[Managers])
 IfMatch = Annotated[int, Depends(if_match)]
 
 

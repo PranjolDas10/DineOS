@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 
-from app.auth.service import TenantSession
+from app.auth.service import Managers, TenantSession
 from app.integrations import service
 
 router = APIRouter(tags=["integrations"])
@@ -31,17 +31,19 @@ class IntegrationList(BaseModel):
     items: list[IntegrationOut]
 
 
-@router.get("/v1/integrations", response_model=IntegrationList)
+@router.get("/v1/integrations", response_model=IntegrationList, dependencies=[Managers])
 async def list_integrations(session: TenantSession) -> Any:
     return {"items": await service.list_integrations(session)}
 
 
-@router.post("/v1/integrations", response_model=IntegrationOut, status_code=201)
+@router.post(
+    "/v1/integrations", response_model=IntegrationOut, status_code=201, dependencies=[Managers]
+)
 async def connect_integration(body: IntegrationIn, session: TenantSession) -> Any:
     return await service.connect(session, body.provider, body.external_store_id, body.auto_accept)
 
 
-@router.delete("/v1/integrations/{integration_id}", status_code=204)
+@router.delete("/v1/integrations/{integration_id}", status_code=204, dependencies=[Managers])
 async def disconnect_integration(integration_id: UUID, session: TenantSession) -> Response:
     await service.disconnect(session, integration_id)
     return Response(status_code=204)

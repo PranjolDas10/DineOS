@@ -7,10 +7,11 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import text
 
 from app.api import Problem
-from app.auth.service import TenantSession
+from app.auth.service import Managers, TenantSession
 from app.ledger import service
 
-router = APIRouter(prefix="/v1", tags=["ledger"])
+# Money (costs, sales, wages): owners and managers only.
+router = APIRouter(prefix="/v1", tags=["ledger"], dependencies=[Managers])
 Channel = Annotated[
     str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=40)
 ]

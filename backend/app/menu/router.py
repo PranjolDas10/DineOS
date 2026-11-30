@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from app import crud
 from app.api import Limit, Page, etag, if_match
-from app.auth.service import TenantSession
+from app.auth.service import Managers, TenantSession
 from app.menu import service
 from app.menu.models import MenuItem, Recipe
 from app.menu.schemas import (
@@ -27,7 +27,8 @@ from app.menu.schemas import (
 )
 from app.orders import service as orders
 
-router = APIRouter(prefix="/v1", tags=["menu"])
+# Money (costs, sales, wages): owners and managers only.
+router = APIRouter(prefix="/v1", tags=["menu"], dependencies=[Managers])
 IfMatch = Annotated[int, Depends(if_match)]
 
 

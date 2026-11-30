@@ -33,12 +33,13 @@ def decode_access(token: str) -> dict[str, Any]:
     )
 
 
-def new_refresh() -> tuple[str, bytes]:
-    """(token for the client, hash to store). 256 random bits, so a fast hash is enough:
-    slow hashes like argon2 protect low-entropy passwords from guessing, not random tokens."""
+def new_secret() -> tuple[str, bytes]:
+    """(token for the client, hash to store), for refresh tokens and invite links. 256 random
+    bits, so a fast hash is enough: slow hashes like argon2 protect low-entropy passwords from
+    guessing, not random tokens."""
     token = secrets.token_urlsafe(32)
-    return token, hash_refresh(token)
+    return token, hash_secret(token)
 
 
-def hash_refresh(token: str) -> bytes:
+def hash_secret(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()

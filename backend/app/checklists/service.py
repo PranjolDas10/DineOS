@@ -8,6 +8,7 @@ Scheduling uses the job queue only:
 - Creating a run enqueues checklist_overdue(run) for the run's due time.
 """
 
+import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
@@ -75,6 +76,34 @@ async def ensure_schedule(session: AsyncSession, today: date) -> None:
     tomorrow = today + timedelta(days=1)
     await _schedule_day(session, today, None)
     await _schedule_day(session, tomorrow, local_midnight(tomorrow, await tenant_tz(session)))
+
+
+DEFAULT_CLOSING = [
+    "Cooking equipment off",
+    "Walk-in door shut, temperature logged",
+    "Food covered, labeled and dated",
+    "Surfaces sanitized, floors cleaned",
+    "Trash out",
+    "Cash counted and locked away",
+    "Doors locked, alarm set",
+]
+
+
+async def create_default_template(session: AsyncSession) -> None:
+    """A new restaurant starts with an editable closing checklist (every day, due 23:00 local),
+    so its first evening already has something to tick off."""
+    await crud.create(
+        session,
+        Template,
+        {
+            "name": "Closing checklist",
+            "days_of_week": list(range(7)),
+            "due_minutes": 23 * 60,
+            # Same shape as the API's Item: a stable id per item.
+            "items": [{"id": str(uuid.uuid4()), "label": label} for label in DEFAULT_CLOSING],
+        },
+    )
+    await ensure_schedule(session, await local_today(session))
 
 
 @jobs.job("checklist_day")

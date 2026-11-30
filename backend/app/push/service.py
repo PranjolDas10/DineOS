@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import jobs
+from app.auth import service as auth
 from app.push import fcm
 
 log = logging.getLogger(__name__)
@@ -54,11 +55,16 @@ def message(token: str, payload: dict[str, Any]) -> dict[str, Any]:
 @jobs.job("push_alert")
 async def push_alert(session: AsyncSession, payload: dict[str, Any]) -> None:
     """Fan out to every device of the tenant. At-least-once: a retry re-sends, and the tag
-    collapses the duplicate on the phone. ponytail: every device of the restaurant gets every
-    alert; filter by role once staff accounts exist."""
+    collapses the duplicate on the phone. Price alerts carry costs, so only owners' and
+    managers' phones get them."""
     if not fcm.enabled():
         return
-    tokens = (await session.scalars(text("SELECT token FROM devices ORDER BY id"))).all()
+    if payload["kind"] == "price_change":
+        users = await auth.user_ids_with_role(session, auth.MANAGERS)
+        query = text("SELECT token FROM devices WHERE user_id = ANY(:u) ORDER BY id")
+        tokens = (await session.scalars(query, {"u": users})).all()
+    else:
+        tokens = (await session.scalars(text("SELECT token FROM devices ORDER BY id"))).all()
     for token in tokens:
         if await fcm.send(message(token, payload)) == "unregistered":
             await session.execute(text("DELETE FROM devices WHERE token = :t"), {"t": token})

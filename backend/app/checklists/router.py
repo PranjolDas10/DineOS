@@ -8,7 +8,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 
 from app import crud, storage
 from app.api import Limit, Page, etag, if_match
-from app.auth.service import Claims, TenantSession
+from app.auth.service import Claims, Managers, TenantSession
 from app.checklists import service
 from app.checklists.models import Template
 
@@ -98,7 +98,7 @@ def _values(body: TemplateCreate | TemplateUpdate, exclude_unset: bool) -> dict[
     return values
 
 
-@router.post("/templates", status_code=201, response_model=TemplateOut)
+@router.post("/templates", status_code=201, response_model=TemplateOut, dependencies=[Managers])
 async def create_template(body: TemplateCreate, session: TenantSession, response: Response) -> Any:
     row = await crud.create(session, Template, _values(body, exclude_unset=False))
     await service.ensure_schedule(session, await service.local_today(session))
@@ -113,7 +113,7 @@ async def list_templates(
     return await crud.page(session, Template, cursor, limit)
 
 
-@router.patch("/templates/{template_id}", response_model=TemplateOut)
+@router.patch("/templates/{template_id}", response_model=TemplateOut, dependencies=[Managers])
 async def update_template(
     template_id: UUID,
     body: TemplateUpdate,
