@@ -122,3 +122,22 @@ async def test_concurrent_workers_claim_different_jobs(make_tenant: MakeTenant) 
 def test_backoff_doubles_and_caps() -> None:
     assert [jobs.backoff_seconds(n) for n in (1, 2, 3)] == [2, 4, 8]
     assert jobs.backoff_seconds(30) == 600
+
+
+async def test_urgent_kind_runs_before_older_jobs(make_tenant: MakeTenant) -> None:
+    tenant, slow, urgent = await make_tenant(), kind(), kind()
+    ran: list[str] = []
+
+    @jobs.job(slow)
+    async def slow_handler(session: AsyncSession, payload: dict[str, Any]) -> None:
+        ran.append(slow)
+
+    @jobs.job(urgent)
+    async def urgent_handler(session: AsyncSession, payload: dict[str, Any]) -> None:
+        ran.append(urgent)
+
+    await enqueue(tenant, slow, {})
+    await enqueue(tenant, urgent, {})  # queued later, still runs first
+    assert await jobs.run_next([urgent], [slow, urgent]) is not None
+    assert await jobs.run_next([urgent], [slow, urgent]) is not None
+    assert ran == [urgent, slow]

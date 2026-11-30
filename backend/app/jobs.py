@@ -118,3 +118,9 @@ async def run_once(kinds: Sequence[str] | None = None) -> UUID | None:
         request_id.reset(token)
         job_id: UUID = row.id
         return job_id
+
+
+async def run_next(urgent: Sequence[str], kinds: Sequence[str] | None = None) -> UUID | None:
+    """Like run_once, but a ready job of an urgent kind goes before any other (claim_job
+    is FIFO by run_after, so without this an urgent job waits behind the whole backlog)."""
+    return await run_once(urgent) or await run_once(kinds)

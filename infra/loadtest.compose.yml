@@ -1,0 +1,50 @@
+# Ingestion load test overlay (docs/teachings.md "Ingestion load test"). Never for production:
+# it points the Uber adapter at a fake and sets a known webhook secret.
+#
+#   docker compose -f infra/docker-compose.yml -f infra/loadtest.compose.yml \
+#     up -d --build --scale api-lt=4 --scale worker=4 api-lt worker celery fake-uber
+#   docker compose -f infra/docker-compose.yml -f infra/loadtest.compose.yml \
+#     run --rm --no-deps loadgen python -m loadtest.run --orders 10000
+#
+# --no-deps: without it, `run` resets the scaled services to one container each.
+# CELERY_CONCURRENCY sets processes per celery container (default 2).
+# Afterwards: docker compose -f infra/docker-compose.yml up -d --remove-orphans worker celery
+# It writes into the dev database (4 restaurants and 10k orders per run): reseed afterwards.
+
+x-loadtest-uber: &loadtest-uber
+  UBER_EATS_CLIENT_ID: loadtest
+  UBER_EATS_CLIENT_SECRET: loadtest-uber-secret
+  UBER_EATS_API_URL: http://fake-uber:9000
+  UBER_EATS_AUTH_URL: http://fake-uber:9000/oauth/token
+
+services:
+  # The API under test: the normal api image and settings, without the host port, so it
+  # scales as containers (--scale api-lt=N) and the everyday api on :8000 stays untouched.
+  api-lt:
+    extends:
+      file: docker-compose.yml
+      service: api
+    ports: !reset []
+    environment: *loadtest-uber
+
+  worker:
+    environment: *loadtest-uber
+
+  celery:
+    command: ["sh", "-c", "exec celery -A app.orders.tasks worker --loglevel=WARNING --concurrency=${CELERY_CONCURRENCY:-2}"]
+
+  fake-uber:
+    build: ../backend
+    command: ["uvicorn", "loadtest.fake_uber:app", "--host", "0.0.0.0", "--port", "9000", "--log-level", "warning"]
+    volumes:
+      - ../backend/loadtest:/app/loadtest:ro
+    depends_on:
+      - redis
+
+  loadgen:
+    build: ../backend
+    profiles: ["loadtest"]
+    environment:
+      LOADTEST_API_URL: http://api-lt:8000
+    volumes:
+      - ../backend/loadtest:/app/loadtest:ro

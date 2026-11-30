@@ -44,12 +44,17 @@ known-first-party = ["app"]
 
 [tool.mypy]
 strict = true
-files = ["app", "tests", "migrations"]
+files = ["app", "tests", "migrations", "loadtest"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
 # boto3 ships no type hints; its calls are wrapped in app/receipts/storage.py.
 module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# asyncpg ships no type hints; only the load test uses it directly (loadtest/run.py).
+module = ["asyncpg", "asyncpg.*"]
 ignore_missing_imports = true
 
 [tool.importlinter]

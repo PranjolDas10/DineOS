@@ -313,6 +313,16 @@ cd backend && uv run python -m pytest   # needs the Compose Postgres and Redis; 
 cd web && npx playwright test           # needs a seeded API and the web server
 ```
 
+**Ingestion load test** (not in CI: a 10k run takes about 10 minutes). It signs up 4 restaurants, fires signed pickup and Uber Eats webhooks with duplicates, edits, cancels and out-of-order deliveries, waits for the pipeline to drain, and exits non-zero if any order is missing, doubled, not at its latest version, or booked wrong in the ledger. Uber's API is replaced by `backend/loadtest/fake_uber.py`. Results and how to read them: `docs/architecture.md`.
+
+```bash
+CELERY_CONCURRENCY=8 docker compose -f infra/docker-compose.yml -f infra/loadtest.compose.yml \
+  up -d --build --scale api-lt=4 --scale worker=4 api-lt worker celery fake-uber
+docker compose -f infra/docker-compose.yml -f infra/loadtest.compose.yml \
+  run --rm --no-deps loadgen python -m loadtest.run --orders 10000 --clients 64
+docker compose -f infra/docker-compose.yml up -d --remove-orphans worker celery   # back to normal
+```
+
 ## Repository layout
 
 ```
