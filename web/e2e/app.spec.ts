@@ -7,9 +7,10 @@ async function expectAccessible(page: Page) {
 }
 
 test("pages pass axe in light and dark", async ({ page }) => {
+  test.setTimeout(90_000); // every page twice: past the default 30s as pages are added
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const path of ["/", "/menu", "/orders", "/alerts", "/receipts", "/schedule"]) {
+    for (const path of ["/", "/menu", "/orders", "/alerts", "/receipts", "/schedule", "/stock"]) {
       await page.goto(path);
       await expectAccessible(page);
     }
@@ -132,6 +133,30 @@ test("orders lists a day, opens an order and flags sales the menu doesn't have",
   await expect(unmatched.getByRole("button", { name: /^Add to menu at \$/ })).toBeVisible();
   await unmatched.getByRole("button", { name: "Rebuild orders" }).click(); // idempotent: safe on every run
   await expect(page.getByRole("status").filter({ hasText: "Rebuilding orders" })).toBeVisible(); // the live badge is a status too
+});
+
+test("stock shows what is short, an ingredient's history and the waste log", async ({ page }) => {
+  await page.goto("/stock");
+  // The demo seed leaves Tomatoes and Paneer low and Mango pulp out; status is icon plus words.
+  const table = page.getByRole("table").first();
+  await expect(table.getByRole("row", { name: /Mango pulp/ })).toContainText("Out");
+  await expect(table.getByRole("row", { name: /Tomatoes/ })).toContainText("Low");
+  await page.getByRole("navigation", { name: "Show" }).getByRole("link", { name: "Low and out" }).click();
+  await expect(table.getByRole("row", { name: /Butter Chicken|Basmati/ })).toHaveCount(0);
+
+  await table.getByRole("link", { name: /^Tomatoes/ }).click();
+  const history = page.getByRole("region", { name: "Tomatoes history" });
+  await expect(history.getByRole("row").nth(1)).toBeVisible();
+  await expectAccessible(page);
+
+  const waste = page.getByRole("region", { name: "Waste log" });
+  await expect(waste.getByRole("listitem").first()).toContainText(/Spoiled|Dropped|Overcooked|Expired|Other/);
+  await expect(waste.getByRole("listitem").first()).toContainText("$");
+
+  // Profit points at it: waste is booked, but outside the profit figure.
+  await page.goto("/");
+  await page.getByRole("link", { name: /of food was thrown away/ }).click();
+  await expect(page).toHaveURL(/\/stock#waste$/);
 });
 
 // Last: it empties the inbox the earlier tests (and the axe pass) expect to have content.

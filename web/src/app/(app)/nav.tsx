@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, CalendarDays, ChartNoAxesColumn, CookingPot, Inbox, ReceiptText, Users, type LucideIcon } from "lucide-react";
+import { Bell, CalendarDays, ChartNoAxesColumn, CookingPot, Inbox, Package, ReceiptText, Users, type LucideIcon } from "lucide-react";
 
 export type Role = "owner" | "manager" | "staff";
 // `staff: true` = staff can use it too. Everything else shows money or settings (owners and
@@ -25,6 +25,7 @@ const GROUPS: { title: string; links: Destination[] }[] = [
       { href: "/alerts", label: "Alerts", icon: Bell, hint: "Price changes and overdue checklists", tab: false, staff: true },
       { href: "/orders", label: "Orders", icon: Inbox, hint: "Every channel's orders, day by day" },
       { href: "/receipts", label: "Receipts", icon: ReceiptText, hint: "Review scanned supplier receipts" },
+      { href: "/stock", label: "Stock", icon: Package, hint: "On hand against par, counts and waste", tab: false, staff: true },
       { href: "/schedule", label: "Schedule", icon: CalendarDays, hint: "Shifts and labor for the week" },
     ],
   },

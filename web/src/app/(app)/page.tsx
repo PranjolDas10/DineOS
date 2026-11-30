@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Tags, TriangleAlert } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Tags, Trash2, TriangleAlert } from "lucide-react";
 
 import { api, me, must, type Schemas } from "@/lib/api";
 import { dayRange, moneyWhole, percent } from "@/lib/format";
@@ -182,6 +182,24 @@ export default async function ProfitPage({ searchParams }: PageProps<"/">) {
           </span>
           <span className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-accent-text">
             See which
+            <ArrowRight aria-hidden className="size-4" />
+          </span>
+        </Link>
+      )}
+
+      {report.waste_cents > 0 && (
+        <Link
+          href="/stock#waste"
+          className="panel flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-4 transition-colors hover:border-line-strong"
+        >
+          <Trash2 aria-hidden className="size-4 text-fg-muted" />
+          <span className="font-medium">{moneyWhole(report.waste_cents)} of food was thrown away</span>
+          <span className="text-fg-muted">
+            in these {days} days{now.revenue > 0 && `, ${percent(report.waste_cents, now.revenue)} of food sales`}. Booked
+            on its own, not taken out of the profit above.
+          </span>
+          <span className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-accent-text">
+            See the waste log
             <ArrowRight aria-hidden className="size-4" />
           </span>
         </Link>

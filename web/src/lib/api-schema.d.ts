@@ -350,7 +350,7 @@ export interface paths {
         };
         /**
          * List Stock Movements
-         * @description Movement history, oldest first, optionally for one ingredient.
+         * @description Movement history, newest first, optionally for one ingredient.
          */
         get: operations["list_stock_movements"];
         put?: never;
@@ -640,7 +640,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Receipts */
+        /**
+         * List Receipts
+         * @description Newest first; pass `next_cursor` back as `cursor` for the next, older page.
+         */
         get: operations["list_receipts"];
         put?: never;
         /**
@@ -1072,7 +1075,8 @@ export interface paths {
          * @description Live feed of order changes as Server-Sent Events: `event: order`, `id:` = the order
          *     event id, `data:` = {"result": new|updated|resync, "event_id", "order": OrderOut}.
          *     A comment line every 15 s keeps idle connections open. Reconnect with Last-Event-ID to
-         *     get the changes you missed first (as result "resync").
+         *     get the changes you missed first (as result "resync"). The stream ends when the access
+         *     token expires; reconnect with a fresh one.
          */
         get: operations["stream_orders"];
         put?: never;
