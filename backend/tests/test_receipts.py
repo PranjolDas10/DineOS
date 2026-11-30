@@ -9,6 +9,7 @@ from httpx import AsyncClient
 from sqlalchemy import text
 
 from app import storage
+from app.config import settings
 from app.db import SessionLocal, set_tenant
 from app.receipts import extractor, service
 from app.receipts.extractor import ExtractedLine, Extraction, Result, Unreadable
@@ -188,16 +189,16 @@ def test_fake_extractor_needs_no_key_and_the_flag(
     monkeypatch: pytest.MonkeyPatch, key: str, flag: bool, fake: bool
 ) -> None:
     """A real key or a missing flag must never produce canned data."""
-    monkeypatch.setattr(extractor.settings, "anthropic_api_key", key)
-    monkeypatch.setattr(extractor.settings, "dev_fake_extractor", flag)
+    monkeypatch.setattr(settings, "anthropic_api_key", key)
+    monkeypatch.setattr(settings, "dev_fake_extractor", flag)
     assert extractor.fake_enabled() is fake
 
 
 async def test_dev_fake_extraction_reaches_review(
     client: AsyncClient, tenant: tuple[UUID, dict[str, str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(extractor.settings, "anthropic_api_key", "")
-    monkeypatch.setattr(extractor.settings, "dev_fake_extractor", True)
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    monkeypatch.setattr(settings, "dev_fake_extractor", True)
     monkeypatch.setattr(storage, "get_bytes", lambda key: b"any photo")
     tenant_id, headers = tenant
     receipt = await register(client, headers, {})
