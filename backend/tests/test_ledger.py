@@ -14,7 +14,6 @@ from app.config import MigrationSettings
 from app.db import SessionLocal, set_tenant
 from app.ledger import service as ledger
 from app.ledger.posting import Entry, allocate, reversal_entries, sale_entries
-from app.menu import service as menu
 from app.orders import service as orders
 from tests.conftest import MakeTenant, auth_headers
 
@@ -155,9 +154,8 @@ async def test_profit_by_channel_and_dish_with_a_correction(
     async def ingest_and_post(payload: dict[str, Any]) -> None:
         async with SessionLocal() as session, session.begin():
             await set_tenant(session, tenant)
-            names = {i["name"] for i in payload["items"]}
-            ids = await menu.menu_item_ids_by_name(session, names)
-            await orders.ingest(session, "dineos", payload, None, ids)
+            await orders.ingest(session, "dineos", payload, None)
+            await orders.project_pending(session)
             order_id = await session.scalar(
                 text("SELECT id FROM orders WHERE external_id = :e"), {"e": payload["external_id"]}
             )

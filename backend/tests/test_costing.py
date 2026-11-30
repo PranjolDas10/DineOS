@@ -226,7 +226,6 @@ async def test_margin_watch_reports_what_a_price_rise_did(
     )
     async with SessionLocal() as session, session.begin():
         await set_tenant(session, tenant)
-        menu_ids = await menu_service_ids(session)
         await orders.ingest(
             session,
             "dineos",
@@ -246,8 +245,8 @@ async def test_margin_watch_reports_what_a_price_rise_did(
                 ],
             },
             None,
-            menu_ids,
         )
+        await orders.project_pending(session)
 
     report = (await client.get("/v1/reports/margin-watch", headers=headers)).json()
 
@@ -268,12 +267,6 @@ async def test_margin_watch_reports_what_a_price_rise_did(
     assert (bc["units_sold"], bc["weekly_impact_cents"]) == ("28", 14)
     assert dishes["Garlic Naan"]["weekly_impact_cents"] == 0  # none sold
     assert report["weekly_impact_cents"] == 14
-
-
-async def menu_service_ids(session: Any) -> dict[str, UUID]:
-    from app.menu import service as menu
-
-    return await menu.menu_item_ids_by_name(session, {"Butter Chicken"})
 
 
 def test_menu_matrix_sorts_dishes_into_four_kinds() -> None:

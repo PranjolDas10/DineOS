@@ -5758,13 +5758,24 @@
         "properties": {
           "provider": {
             "type": "string",
-            "const": "uber_eats",
+            "enum": [
+              "uber_eats",
+              "doordash",
+              "pickup"
+            ],
             "title": "Provider"
           },
           "external_store_id": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "External Store Id"
           },
           "auto_accept": {
@@ -5775,8 +5786,7 @@
         },
         "type": "object",
         "required": [
-          "provider",
-          "external_store_id"
+          "provider"
         ],
         "title": "IntegrationIn"
       },
@@ -5815,6 +5825,17 @@
             "type": "boolean",
             "title": "Auto Accept"
           },
+          "secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -5827,6 +5848,7 @@
           "provider",
           "external_store_id",
           "auto_accept",
+          "secret",
           "created_at"
         ],
         "title": "IntegrationOut"

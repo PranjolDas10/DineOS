@@ -36,7 +36,6 @@ from app.db import SessionLocal, set_tenant
 from app.inventory import service as inventory
 from app.ledger import service as _ledger  # noqa: F401  (registers the post_order job)
 from app.main import app
-from app.menu import service as menu
 from app.orders import service as orders
 
 EMAIL = "demo@dineos.dev"
@@ -325,7 +324,6 @@ async def seed(password: str, reset: bool = False) -> None:
 
     async with SessionLocal() as session, session.begin():
         await set_tenant(session, tenant)
-        menu_ids = await menu.menu_item_ids_by_name(session, set(MENU) | {"Chef's Special"})
         n = 0
         for d in range(DAYS):
             day = today - timedelta(days=d)
@@ -336,7 +334,8 @@ async def seed(password: str, reset: bool = False) -> None:
                     payload = _order(rng, n, channel, day, tz)
                     if d == 0 and channel == "ubereats" and i == 0:  # a cancel today, for the demo
                         payload["status"] = "cancelled"
-                    await orders.ingest(session, "dineos", payload, None, menu_ids)
+                    await orders.ingest(session, "dineos", payload, None)
+        await orders.project_pending(session)  # in-process: the seed runs without a broker
     while await jobs.run_once(["post_order", "order_stock"]) is not None:
         pass
     await _seed_stock(tenant, today, tz)

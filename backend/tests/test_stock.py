@@ -15,7 +15,6 @@ from app import jobs
 from app.db import SessionLocal, set_tenant
 from app.inventory import service as inventory
 from app.inventory.service import stock_status
-from app.menu import service as menu
 from app.orders import service as orders
 from tests.conftest import MakeTenant, auth_headers
 
@@ -243,8 +242,8 @@ async def test_sale_usage_follows_the_order(
     async def ingest(payload: dict[str, Any]) -> None:
         async with SessionLocal() as session, session.begin():
             await set_tenant(session, tenant_id)
-            ids = await menu.menu_item_ids_by_name(session, {"Butter Chicken"})
-            await orders.ingest(session, "dineos", payload, None, ids)
+            await orders.ingest(session, "dineos", payload, None)
+            await orders.project_pending(session)
         await drain("order_stock", "check_stock")
 
     await ingest(order("completed", 2))  # 2 x 250 g gravy x 0.6 = 300 g

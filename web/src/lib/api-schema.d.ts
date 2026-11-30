@@ -1702,11 +1702,11 @@ export interface components {
         IntegrationIn: {
             /**
              * Provider
-             * @constant
+             * @enum {string}
              */
-            provider: "uber_eats";
+            provider: "uber_eats" | "doordash" | "pickup";
             /** External Store Id */
-            external_store_id: string;
+            external_store_id?: string | null;
             /**
              * Auto Accept
              * @default true
@@ -1731,6 +1731,8 @@ export interface components {
             external_store_id: string;
             /** Auto Accept */
             auto_accept: boolean;
+            /** Secret */
+            secret: string | null;
             /**
              * Created At
              * Format: date-time

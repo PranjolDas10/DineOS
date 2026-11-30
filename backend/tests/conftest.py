@@ -64,6 +64,7 @@ async def created_tenants(_dispose_pool: None) -> AsyncIterator[list[UUID]]:
             "channel_fees",
             "order_items",
             "orders",
+            "order_outbox",
             "order_events",
             "sales_imports",
             "jobs",

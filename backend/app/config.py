@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     metrics_port: int = 9100
     # Cache and rate-limit buckets only: everything in it can be lost without harm.
     redis_url: str = "redis://localhost:6379/0"
+    # Celery broker for order ingestion. Its own Redis database: flushing the cache database
+    # (db 0) must never drop queued order messages.
+    celery_broker_url: str = "redis://localhost:6379/1"
     s3_endpoint_url: str = "http://localhost:8333"
     # Presigned URLs embed the host in their signature, so they must be signed for the host
     # the phone will call (in Compose the API reaches storage as seaweedfs:8333, the phone can't).
@@ -26,6 +29,9 @@ class Settings(BaseSettings):
     uber_eats_client_secret: str | None = None
     uber_eats_api_url: str = "https://api.uber.com"
     uber_eats_auth_url: str = "https://auth.uber.com/oauth/v2/token"
+    # DoorDash Marketplace: the Authorization header value entered for our webhook in the
+    # DoorDash portal. Unset = DoorDash off (webhooks answer 503).
+    doordash_webhook_secret: str | None = None
     # The web dashboard's public address, for links the API hands out (invite links).
     web_url: str = "http://localhost:3000"
     # Firebase service-account key (JSON, raw or base64) for FCM push. Unset = push off.

@@ -9,11 +9,13 @@ from uuid import UUID
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app import jobs
-from app.config import settings
+from app.config import MigrationSettings, settings
 from app.db import SessionLocal, set_tenant
 from app.integrations import service, uber_eats
+from app.orders import service as orders
 from tests.conftest import MakeTenant, auth_headers
 
 pytestmark = pytest.mark.anyio
@@ -135,7 +137,18 @@ async def store(client: AsyncClient, make_tenant: MakeTenant) -> UUID:
 
 
 async def drain() -> None:
-    while await jobs.run_once(["sync_uber_eats_order", "post_order"]) is not None:
+    """Sync jobs, then the projection (in-process, as the Celery task would), then postings."""
+    while await jobs.run_once(["sync_uber_eats_order"]) is not None:
+        pass
+    owner = create_async_engine(MigrationSettings().migration_database_url)
+    async with owner.connect() as conn:
+        tenants = list(await conn.scalars(text("SELECT DISTINCT tenant_id FROM order_outbox")))
+    await owner.dispose()
+    for tenant_id in tenants:
+        async with SessionLocal() as session, session.begin():
+            await set_tenant(session, tenant_id)
+            await orders.project_pending(session)
+    while await jobs.run_once(["post_order"]) is not None:
         pass
 
 
