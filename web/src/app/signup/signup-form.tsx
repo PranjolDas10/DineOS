@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { CircleAlert } from "lucide-react";
 
 import { signup } from "../actions";
@@ -10,22 +10,33 @@ const ZONES = Intl.supportedValuesOf("timeZone");
 
 export function SignupForm() {
   const [error, action, pending] = useActionState(signup, null);
-  const zone = useRef<HTMLSelectElement>(null);
+  // Controlled, because React resets an uncontrolled form after every action, errors included:
+  // a retry must not silently fall back to the default zone or lose what was typed.
+  const [fields, setFields] = useState({ restaurant: "", timezone: "America/New_York", currency: "USD", email: "" });
+  const bind = (name: keyof typeof fields) => ({
+    name,
+    value: fields[name],
+    onChange: (e: { currentTarget: { value: string } }) => {
+      const value = e.currentTarget.value;
+      setFields((f) => ({ ...f, [name]: value }));
+    },
+  });
   // The browser's own zone is the likely answer; the server can't know it, so set it after mount.
   useEffect(() => {
     const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (zone.current && ZONES.includes(local)) zone.current.value = local;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-time read of a browser-only value
+    if (ZONES.includes(local)) setFields((f) => ({ ...f, timezone: local }));
   }, []);
   return (
     <form action={action} className="mt-8 grid gap-5" aria-describedby={error ? "signup-error" : undefined}>
       <label className="grid gap-1.5 text-sm font-medium">
         Restaurant name
-        <input name="restaurant" required maxLength={100} autoComplete="organization" className="field" />
+        <input {...bind("restaurant")} required maxLength={100} autoComplete="organization" className="field" />
       </label>
       <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
         <label className="grid gap-1.5 text-sm font-medium">
           Time zone
-          <select ref={zone} name="timezone" defaultValue="America/New_York" className="field">
+          <select {...bind("timezone")} className="field">
             {ZONES.map((z) => (
               <option key={z}>{z}</option>
             ))}
@@ -33,7 +44,7 @@ export function SignupForm() {
         </label>
         <label className="grid gap-1.5 text-sm font-medium">
           Currency
-          <select name="currency" defaultValue="USD" className="field">
+          <select {...bind("currency")} className="field">
             {CURRENCIES.map((c) => (
               <option key={c}>{c}</option>
             ))}
@@ -43,7 +54,7 @@ export function SignupForm() {
       <p className="-mt-3 text-sm text-fg-muted">Days, shifts and checklists follow this time zone.</p>
       <label className="grid gap-1.5 text-sm font-medium">
         Your email
-        <input name="email" type="email" required autoComplete="username" className="field" />
+        <input {...bind("email")} type="email" required autoComplete="username" className="field" />
       </label>
       <label className="grid gap-1.5 text-sm font-medium">
         Password

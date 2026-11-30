@@ -66,8 +66,8 @@ export async function switchRestaurant(tenantId: string) {
   if (!refresh) redirect("/login");
   const response = await authRequest("switch", { refresh_token: refresh, tenant_id: tenantId }).catch(() => null);
   if (response?.status === 401) redirect("/login");
-  if (!response?.ok) throw new Error(`Switch failed (${response?.status ?? "network"})`);
-  storeTokens(jar, await response.json());
+  // 403 (removed from that restaurant meanwhile), 429 or no server: stay put, with a fresh list.
+  if (response?.ok) storeTokens(jar, await response.json());
   revalidatePath("/", "layout");
   redirect("/");
 }

@@ -31,7 +31,10 @@ export async function proxy(request: NextRequest) {
     return response;
   }
   // Hand the new access token to this request's server components, and the browser for the next.
+  // Both: a server action in this request (e.g. switching restaurants) must not send the spent
+  // refresh token, which the API would treat as reuse and revoke the session.
   request.cookies.set(ACCESS, tokens.access_token);
+  request.cookies.set(REFRESH, tokens.refresh_token);
   const response = NextResponse.next({ request: { headers: request.headers } });
   storeTokens(response.cookies, tokens);
   return response;
