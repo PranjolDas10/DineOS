@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Tags, TriangleAlert } from "lucide-react";
 
 import { api, me, must, type Schemas } from "@/lib/api";
@@ -31,6 +32,8 @@ const share = (part: number, whole: number) => (whole ? (part / whole) * 100 : 0
 // Owner at night, and the recruiter's first screen: the answer first (what was left), then the
 // trend, then where each dollar went per channel, then dishes.
 export default async function ProfitPage({ searchParams }: PageProps<"/">) {
+  // Staff don't see money and mostly work on the phone: their web home is the alert list.
+  if ((await me()).role === "staff") redirect("/alerts");
   const asked = Number((await searchParams).days);
   const days = RANGES.includes(asked) ? asked : 7;
   const client = await api();

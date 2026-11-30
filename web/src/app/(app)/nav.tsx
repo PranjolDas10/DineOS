@@ -2,13 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, CalendarDays, ChartNoAxesColumn, CookingPot, Inbox, ReceiptText, type LucideIcon } from "lucide-react";
+import { Bell, CalendarDays, ChartNoAxesColumn, CookingPot, Inbox, ReceiptText, Users, type LucideIcon } from "lucide-react";
 
-export type Destination = { href: string; label: string; icon: LucideIcon; hint: string; tab?: false };
+export type Role = "owner" | "manager" | "staff";
+// `staff: true` = staff can use it too. Everything else shows money or settings (owners and
+// managers only); the API refuses those to staff anyway, this just keeps dead links out of view.
+export type Destination = { href: string; label: string; icon: LucideIcon; hint: string; tab?: false; staff?: true };
 
 // One list feeds the sidebar and the command menu, so they can't drift apart. `tab: false` keeps a
 // link out of the phone's bottom bar (five tabs at most); the top bar carries it there instead.
-export const GROUPS: { title: string; links: Destination[] }[] = [
+const GROUPS: { title: string; links: Destination[] }[] = [
   {
     title: "Insights",
     links: [
@@ -19,20 +22,31 @@ export const GROUPS: { title: string; links: Destination[] }[] = [
   {
     title: "Operations",
     links: [
-      { href: "/alerts", label: "Alerts", icon: Bell, hint: "Price changes and overdue checklists", tab: false },
+      { href: "/alerts", label: "Alerts", icon: Bell, hint: "Price changes and overdue checklists", tab: false, staff: true },
       { href: "/orders", label: "Orders", icon: Inbox, hint: "Every channel's orders, day by day" },
       { href: "/receipts", label: "Receipts", icon: ReceiptText, hint: "Review scanned supplier receipts" },
       { href: "/schedule", label: "Schedule", icon: CalendarDays, hint: "Shifts and labor for the week" },
     ],
   },
+  {
+    title: "Settings",
+    links: [{ href: "/settings/team", label: "Team", icon: Users, hint: "Members, roles and invite links", tab: false }],
+  },
 ];
 
+/** The pages this role can use, in nav order. */
+export function groupsFor(role: Role) {
+  return GROUPS.map((g) => ({ ...g, links: g.links.filter((l) => role !== "staff" || l.staff) })).filter(
+    (g) => g.links.length > 0,
+  );
+}
+
 /** `counts` puts a number beside a link, e.g. unread alerts. */
-export function Nav({ counts = {} }: { counts?: Record<string, number> }) {
+export function Nav({ role, counts = {} }: { role: Role; counts?: Record<string, number> }) {
   const pathname = usePathname();
   return (
     <div className="flex justify-around lg:grid lg:justify-normal lg:gap-5">
-      {GROUPS.map((group) => (
+      {groupsFor(role).map((group) => (
         <div key={group.title} className="contents lg:block">
           <p className="mb-1 hidden px-2.5 text-xs font-medium text-fg-muted lg:block">{group.title}</p>
           <ul className="contents lg:grid lg:gap-0.5">

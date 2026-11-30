@@ -1,0 +1,74 @@
+"use client";
+
+import { useActionState, useEffect, useRef } from "react";
+import { CircleAlert } from "lucide-react";
+
+import { signup } from "../actions";
+
+const CURRENCIES = ["USD", "CAD", "GBP", "EUR", "AUD", "INR"];
+const ZONES = Intl.supportedValuesOf("timeZone");
+
+export function SignupForm() {
+  const [error, action, pending] = useActionState(signup, null);
+  const zone = useRef<HTMLSelectElement>(null);
+  // The browser's own zone is the likely answer; the server can't know it, so set it after mount.
+  useEffect(() => {
+    const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (zone.current && ZONES.includes(local)) zone.current.value = local;
+  }, []);
+  return (
+    <form action={action} className="mt-8 grid gap-5" aria-describedby={error ? "signup-error" : undefined}>
+      <label className="grid gap-1.5 text-sm font-medium">
+        Restaurant name
+        <input name="restaurant" required maxLength={100} autoComplete="organization" className="field" />
+      </label>
+      <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
+        <label className="grid gap-1.5 text-sm font-medium">
+          Time zone
+          <select ref={zone} name="timezone" defaultValue="America/New_York" className="field">
+            {ZONES.map((z) => (
+              <option key={z}>{z}</option>
+            ))}
+          </select>
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Currency
+          <select name="currency" defaultValue="USD" className="field">
+            {CURRENCIES.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p className="-mt-3 text-sm text-fg-muted">Days, shifts and checklists follow this time zone.</p>
+      <label className="grid gap-1.5 text-sm font-medium">
+        Your email
+        <input name="email" type="email" required autoComplete="username" className="field" />
+      </label>
+      <label className="grid gap-1.5 text-sm font-medium">
+        Password
+        <input
+          name="password"
+          type="password"
+          required
+          minLength={8}
+          autoComplete="new-password"
+          aria-describedby="password-hint"
+          className="field"
+        />
+        <span id="password-hint" className="font-normal text-fg-muted">
+          At least 8 characters.
+        </span>
+      </label>
+      {error && (
+        <p id="signup-error" role="alert" className="flex gap-2 rounded-md bg-danger-bg p-3 text-danger">
+          <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0" />
+          {error}
+        </p>
+      )}
+      <button type="submit" disabled={pending} className="btn-primary">
+        {pending ? "Creating…" : "Create restaurant"}
+      </button>
+    </form>
+  );
+}

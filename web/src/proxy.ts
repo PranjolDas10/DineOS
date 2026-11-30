@@ -18,8 +18,10 @@ function refreshOnce(token: string): Promise<Tokens | null> {
 }
 
 export async function proxy(request: NextRequest) {
-  const onLogin = request.nextUrl.pathname === "/login";
-  if (onLogin || request.cookies.has(ACCESS)) return NextResponse.next();
+  // Signed-out pages: sign in, create a restaurant, accept an invite.
+  const path = request.nextUrl.pathname;
+  const isPublic = path === "/login" || path === "/signup" || path.startsWith("/invite/");
+  if (isPublic || request.cookies.has(ACCESS)) return NextResponse.next();
 
   const refresh = request.cookies.get(REFRESH)?.value;
   const tokens = refresh ? await refreshOnce(refresh) : null;
