@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LoaderCircle, Radio, RefreshCw } from "lucide-react";
 
@@ -18,29 +18,51 @@ const STATES = {
 export function LiveOrders() {
   const router = useRouter();
   const [state, setState] = useState<keyof typeof STATES>("connecting");
-  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    let source: EventSource | null = null;
+    let pending: ReturnType<typeof setTimeout> | null = null;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    let backoff = 3_000;
+    let stopped = false;
+
     // A burst of changes (an import) becomes one refresh.
     const refresh = () => {
-      if (pending.current) return;
-      pending.current = setTimeout(() => {
-        pending.current = null;
+      if (pending) return;
+      pending = setTimeout(() => {
+        pending = null;
         router.refresh();
       }, 300);
     };
-    const source = new EventSource("/api/orders/stream");
-    source.onopen = () => setState("live");
-    source.addEventListener("order", refresh);
-    // EventSource reconnects by itself, sending Last-Event-ID; until then, poll.
-    source.onerror = () => setState("polling");
+    const connect = () => {
+      source = new EventSource("/api/orders/stream");
+      source.onopen = () => {
+        backoff = 3_000;
+        setState("live");
+        refresh(); // whatever changed while disconnected
+      };
+      source.addEventListener("order", refresh);
+      source.onerror = () => {
+        setState("polling");
+        // A dropped connection retries by itself (with Last-Event-ID). A refused one (server
+        // restarting, token expired) closes for good, so open a new one, backing off.
+        if (source?.readyState === EventSource.CLOSED && !stopped) {
+          source.close();
+          retry = setTimeout(connect, backoff);
+          backoff = Math.min(backoff * 2, 60_000);
+        }
+      };
+    };
+    connect();
     const poll = setInterval(() => {
-      if (source.readyState !== EventSource.OPEN) router.refresh();
+      if (source?.readyState !== EventSource.OPEN) router.refresh();
     }, POLL_MS);
     return () => {
-      source.close();
+      stopped = true;
+      source?.close();
       clearInterval(poll);
-      if (pending.current) clearTimeout(pending.current);
+      if (pending) clearTimeout(pending);
+      if (retry) clearTimeout(retry);
     };
   }, [router]);
 

@@ -7,10 +7,15 @@ message, so the feed works the same with one replica or N (--scale api=N).
 Resume: the SSE id is the order event id (a UUIDv7, so ids sort by time). A client that
 reconnects with Last-Event-ID first gets every order whose applied event is newer, read from
 Postgres, then the live messages. It subscribes before reading, so nothing falls in the gap,
-and a live message the backlog already covered is skipped by id.
+and a live message the backlog already covered is skipped by id. Best effort: projections
+commit out of id order, so a slow one can be missed; clients re-sync on every (re)connect.
+
+Auth is checked once, at connect, so the stream ends when the access token expires: the
+client reconnects with a fresh token and its role is checked again.
 """
 
 import json
+import time
 from collections.abc import AsyncGenerator
 from typing import Any
 from uuid import UUID
@@ -36,17 +41,30 @@ def _event(change: dict[str, Any]) -> str:
 
 
 async def open_stream(
-    session: AsyncSession, tenant_id: str, last_event_id: str | None, request: Request
+    session: AsyncSession,
+    tenant_id: str,
+    last_event_id: str | None,
+    request: Request,
+    expires_at: float,
 ) -> AsyncGenerator[str]:
     """Subscribe, read the backlog (inside the request, while its DB session is open), and
-    return the generator that streams the rest."""
+    return the generator that streams the rest until the client leaves or expires_at."""
     pubsub = _redis.pubsub()
     await pubsub.subscribe(feed_channel(tenant_id))
-    backlog: list[dict[str, Any]] = []
+    try:
+        backlog = await _backlog(session, last_event_id)
+    except BaseException:
+        await pubsub.aclose()  # type: ignore[no-untyped-call]
+        raise
+    return _generate(pubsub, backlog, request, expires_at)
+
+
+async def _backlog(session: AsyncSession, last_event_id: str | None) -> list[dict[str, Any]]:
     try:
         since = UUID(last_event_id) if last_event_id else None
     except ValueError:
         since = None  # not one of our ids: no backlog, just the live feed
+    backlog: list[dict[str, Any]] = []
     if since is not None:
         rows = await session.scalars(
             select(Order)
@@ -58,27 +76,31 @@ async def open_stream(
             {"result": "resync", "event_id": str(o.event_id), "order": service.feed_order(o)}
             for o in rows
         ]
-    return _generate(pubsub, backlog, request)
+    return backlog
 
 
 async def _generate(
-    pubsub: PubSub, backlog: list[dict[str, Any]], request: Request
+    pubsub: PubSub, backlog: list[dict[str, Any]], request: Request, expires_at: float
 ) -> AsyncGenerator[str]:
-    newest = backlog[-1]["event_id"] if backlog else ""
+    sent = {change["event_id"] for change in backlog}
     try:
         # retry: how long the browser waits before reconnecting. The comment flushes headers.
         yield "retry: 3000\n: connected\n\n"
         for change in backlog:
             yield _event(change)
-        while not await request.is_disconnected():
+        while time.time() < expires_at and not await request.is_disconnected():
             message = await pubsub.get_message(
                 ignore_subscribe_messages=True, timeout=HEARTBEAT_SECONDS
             )
             if message is None:
                 yield ": heartbeat\n\n"  # keeps proxies from closing an idle connection
                 continue
-            change = json.loads(message["data"])
-            if change["event_id"] <= newest:  # same-length lowercase UUIDv7s sort by time
+            try:
+                change = json.loads(message["data"])
+                event_id = change["event_id"]
+            except (ValueError, KeyError, TypeError):
+                continue  # not a feed message: never end the stream over it
+            if event_id in sent:  # the backlog already carried it
                 continue
             yield _event(change)
     finally:

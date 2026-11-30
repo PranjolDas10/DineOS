@@ -5,12 +5,14 @@ generator is read directly; the HTTP layer is checked for auth only."""
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncGenerator
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import pytest
 import redis.asyncio as aioredis
+from fastapi import Request
 from httpx import AsyncClient
 from sqlalchemy import text
 
@@ -62,7 +64,9 @@ class Client:
 async def open_feed(tenant: UUID, last_event_id: str | None = None) -> AsyncGenerator[str]:
     async with SessionLocal() as session, session.begin():
         await set_tenant(session, tenant)
-        feed = await stream.open_stream(session, str(tenant), last_event_id, Client())  # type: ignore[arg-type]
+        feed = await stream.open_stream(
+            session, str(tenant), last_event_id, cast(Request, Client()), time.time() + 60
+        )
     assert (await anext(feed)).startswith("retry: 3000")
     return feed
 
@@ -110,3 +114,15 @@ async def test_reconnect_with_last_event_id_replays_what_was_missed(
     await publish(tenant, later)
     assert (await next_event(feed))["order"]["external_id"] == "web-3"
     await feed.aclose()
+
+
+async def test_stream_ends_when_the_token_expires(make_tenant: MakeTenant) -> None:
+    tenant = await make_tenant()
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, tenant)
+        feed = await stream.open_stream(
+            session, str(tenant), None, cast(Request, Client()), time.time() - 1
+        )
+    assert (await anext(feed)).startswith("retry: 3000")
+    with pytest.raises(StopAsyncIteration):  # the client reconnects with a fresh token
+        await asyncio.wait_for(anext(feed), timeout=5)

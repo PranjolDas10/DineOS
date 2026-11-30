@@ -161,8 +161,11 @@ async def stream_orders(
     """Live feed of order changes as Server-Sent Events: `event: order`, `id:` = the order
     event id, `data:` = {"result": new|updated|resync, "event_id", "order": OrderOut}.
     A comment line every 15 s keeps idle connections open. Reconnect with Last-Event-ID to
-    get the changes you missed first (as result "resync")."""
-    body = await stream.open_stream(session, claims["tid"], last_event_id, request)
+    get the changes you missed first (as result "resync"). The stream ends when the access
+    token expires; reconnect with a fresh one."""
+    body = await stream.open_stream(
+        session, claims["tid"], last_event_id, request, float(claims["exp"])
+    )
     return StreamingResponse(
         body,
         media_type="text/event-stream",

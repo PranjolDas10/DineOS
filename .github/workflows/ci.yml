@@ -122,7 +122,7 @@ jobs:
           # and setup-uv's post-job cache prune then times out.
           .venv/bin/uvicorn app.main:app --port 8000 &
           # The live-feed spec needs the whole ingestion path: outbox relay + Celery projection.
-          .venv/bin/python -m app.worker &
+          METRICS_PORT=9101 .venv/bin/python -m app.worker &  # the API serves metrics on 9100
           .venv/bin/celery -A app.orders.tasks worker --pool=solo --loglevel=WARNING &
       - working-directory: web
         run: |
