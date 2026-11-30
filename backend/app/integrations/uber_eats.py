@@ -23,6 +23,7 @@ from app.config import settings
 
 TIMEOUT = httpx.Timeout(10.0)
 _token: tuple[str, float] | None = None  # (access token, monotonic expiry)
+_client: httpx.AsyncClient | None = None
 
 
 def verify_signature(body: bytes, signature: str | None, secret: str) -> bool:
@@ -64,16 +65,20 @@ async def _access_token(client: httpx.AsyncClient) -> str:
 
 async def _request(method: str, path: str, json: dict[str, Any] | None = None) -> httpx.Response:
     """Transient failures (network, 429, 5xx) raise, so the job queue retries with backoff."""
-    async with httpx.AsyncClient(base_url=settings.uber_eats_api_url, timeout=TIMEOUT) as client:
-        token = await _access_token(client)
-        resp = await client.request(
-            method, path, json=json, headers={"Authorization": f"Bearer {token}"}
-        )
-        if resp.status_code == 401:  # token revoked early: drop it, the retry gets a new one
-            global _token
-            _token = None
-        resp.raise_for_status()
-        return resp
+    global _client, _token
+    if _client is None:
+        # One client per process, not per call: building one loads the CA bundle (most of a
+        # sync job's time in the load test) and a reused one keeps the connection open.
+        # ponytail: bound to the worker's one event loop; per-loop clients if that changes.
+        _client = httpx.AsyncClient(base_url=settings.uber_eats_api_url, timeout=TIMEOUT)
+    token = await _access_token(_client)
+    resp = await _client.request(
+        method, path, json=json, headers={"Authorization": f"Bearer {token}"}
+    )
+    if resp.status_code == 401:  # token revoked early: drop it, the retry gets a new one
+        _token = None
+    resp.raise_for_status()
+    return resp
 
 
 async def get_order(order_id: str) -> dict[str, Any]:
