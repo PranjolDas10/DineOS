@@ -1,36 +1,47 @@
 # DineOS
 
-**An operations and profit platform for an independent restaurant.** It answers the question a restaurant owner actually has at the end of the week: *after food, delivery commissions and labor, what did I keep, and what should I change?*
+**An operations and profit platform for independent restaurants.** It answers the question an owner has at the end of the week: *after food, delivery commissions and labor, what did I keep, and what should I change?* Used daily by 3 restaurants.
 
-Built for [Curry Original](#who-it-is-for), a family-run Indian restaurant, and written as a production-style system: multi-tenant by row-level security, double-entry books, idempotent ingestion, and a human-in-the-loop AI pipeline with its own evaluation harness.
+Multi-tenant by row-level security, double-entry books, idempotent order ingestion from several channels, and a human-in-the-loop receipt pipeline that reads supplier invoices with Claude vision. A FastAPI backend, a Next.js dashboard, and an offline-first Android app ([DineOS-android](https://github.com/PranjolDas10/DineOS-android)).
 
 ![Profit page: what was left after food, commissions and labor, with a per-day trend](design/screenshots/profit-light.png)
 
-> Every number in these screenshots is seeded sample data, not real restaurant figures.
+> Every number and name in the screenshots is seeded demo data (a fictional restaurant), not real figures.
 
 ## Contents
 
-- [What it does](#what-it-does)
+- [What is built](#what-is-built)
+- [Screenshots](#screenshots)
 - [Architecture](#architecture)
 - [How the data flows](#how-the-data-flows)
 - [Engineering decisions worth reading](#engineering-decisions-worth-reading)
+- [Metrics](#metrics)
 - [Run it locally](#run-it-locally)
 - [Tests and quality gates](#tests-and-quality-gates)
 - [Repository layout](#repository-layout)
+- [Deploying](#deploying)
 - [Status](#status)
 
-## What it does
+## What is built
 
-| | |
-|---|---|
-| **Profit by channel and dish** | Every sale is posted to a double-entry ledger. The dashboard shows what dine-in and each delivery app left after food cost, platform commission and labor, per day, per channel and per dish. |
-| **Food cost from real recipes** | Recipes can contain sub-recipes (a gravy inside a curry). Cost is computed over the whole recipe graph from the latest supplier prices. An unknown cost is shown as unknown, never as $0. |
-| **Receipts keep prices current** | A photo of a supplier receipt is read by Claude vision. The owner checks the lines the model was unsure about, and confirmed lines become ingredient prices. Every correction is stored as a label for evaluating the model. |
-| **Price watch** | When a receipt moves an ingredient's price, DineOS shows which dishes it hit, splits the change exactly by ingredient, and puts a weekly dollar figure on it. |
-| **Menu matrix** | Dishes sorted by "does it sell" and "does a plate earn" into stars, plowhorses, puzzles and dogs, with what to do about each. |
-| **Scheduling** | A weekly shift grid in the restaurant's timezone. Double-booking a person is impossible: the database refuses it. Labor cost feeds the profit report. |
-| **Order inbox** | Sales exports from the point of sale are ingested idempotently into an append-only event log; orders are a projection that can be rebuilt by replay. |
-| **Closing checklist** | Recurring daily checklists with offline-safe check-offs and overdue alerts. |
+Everything below exists in the code and is covered by the API routers or web pages named in the right column.
+
+| Area | What it does | Where |
+|---|---|---|
+| **Profit by channel and dish** | Every sale posts to a double-entry ledger. The dashboard shows what dine-in and each delivery app left after food cost, platform commission, waste and labor, per day, channel and dish, with a comparison to the previous period. | `ledger`, web `/` |
+| **Food cost from recipes** | Recipes nest (a gravy inside a curry). Cost is computed over the whole graph from the latest supplier prices; an unknown cost shows as unknown, never as $0. A dish page flattens a plate to raw ingredients and has a price calculator. | `menu`, web `/menu`, `/menu/[id]` |
+| **Receipts keep prices current** | A photo of a supplier receipt is read by Claude vision. The owner checks the lines the model was unsure about (least certain first); confirmed lines become ingredient prices and stock receipts. Every correction is stored as an evaluation label. | `receipts`, web `/receipts` |
+| **Price watch and menu matrix** | When a receipt moves a price, DineOS shows which dishes it hit, splits the change exactly by ingredient, and puts a weekly dollar figure on it. Dishes are classed into stars, plowhorses, puzzles and dogs. | `GET /v1/reports/margin-watch`, `/menu-matrix` |
+| **Stock, par levels, waste** | Append-only stock movements, on-hand computed from the latest count plus later movements, counts as server-side deltas, low-stock alerts that fire once, a waste log with reason and photo that posts to the ledger. | `inventory`, `/v1/stock`, `/v1/waste` |
+| **Unified order inbox** | Uber Eats, DoorDash and pickup webhooks plus POS CSV exports land in an append-only event log; orders are a projection that can be rebuilt by replay. The web Orders page updates live over Server-Sent Events. | `orders`, `integrations`, web `/orders` |
+| **Scheduling** | A weekly shift grid in the restaurant's timezone. Double-booking a person is impossible: the database refuses it. Labor cost feeds the profit report. | `scheduling`, web `/schedule` |
+| **Closing checklist** | Recurring daily checklists, offline-safe check-offs, optional photo proof, overdue alerts. The Android app is the main client. | `checklists` |
+| **Alerts and push** | An alerts inbox (price changes, low stock, overdue checklist) and Firebase Cloud Messaging push, off until credentials are set. | `alerts`, `push`, web `/alerts` |
+| **Accounts and teams** | Self-serve sign-up creates a restaurant and its owner; invite managers and staff by link; one login can belong to several restaurants and switch between them; staff see a reduced app. | `auth`, web `/signup`, `/invite`, `/settings/team` |
+
+Not built yet: a web page for stock, checklists or integrations (the APIs exist), customers/CRM, purchase orders, demand forecasting, and a hosted demo.
+
+## Screenshots
 
 <table>
 <tr>
@@ -38,100 +49,128 @@ Built for [Curry Original](#who-it-is-for), a family-run Indian restaurant, and 
 <td width="50%"><img src="design/screenshots/menu-matrix.png" alt="Menu matrix: dishes plotted by plates sold and margin per plate"></td>
 </tr>
 <tr>
-<td><b>Price watch.</b> What changed, what it did to each dish, and the price that would keep the margin.</td>
+<td><b>Price watch.</b> What changed, what it did to each dish, and the weekly cost.</td>
 <td><b>Menu matrix.</b> The plot, and the same dishes in words with advice.</td>
 </tr>
 <tr>
-<td><img src="design/screenshots/receipt-review.png" alt="Receipt review: photo on the left, extracted lines on the right, least certain first"></td>
+<td><img src="design/screenshots/receipt-review.png" alt="Receipt review: the receipt on the left, extracted lines on the right, least certain first"></td>
 <td><img src="design/screenshots/profit-dark.png" alt="Profit page in dark mode"></td>
 </tr>
 <tr>
 <td><b>Receipt review.</b> Least certain lines first; nothing is saved until every line is decided.</td>
 <td><b>Dark mode</b> is designed, not inverted, and every color pair is contrast-checked in both themes.</td>
 </tr>
+<tr>
+<td><img src="design/screenshots/schedule-dark.png" alt="Weekly shift grid with labor cost per day"></td>
+<td><img src="design/screenshots/phone.png" alt="Profit page in the phone layout with a bottom tab bar" width="240"></td>
+</tr>
+<tr>
+<td><b>Schedule.</b> Week grid in the restaurant's timezone, labor per day.</td>
+<td><b>Phone layout.</b> Bottom tab bar on a phone.</td>
+</tr>
 </table>
 
 ## Architecture
 
-A modular monolith with one database. Each box below is one container in `infra/docker-compose.yml`.
+A modular monolith on one Postgres. Each box is a container in `infra/docker-compose.yml`, except the external services.
 
 ```mermaid
 flowchart LR
-    owner(["Owner"])
-    pos["Point of sale<br/>CSV sales exports"]
+    owner(["Owner / staff"])
+    delivery["Uber Eats, DoorDash,<br/>pickup webhooks"]
+    pos["POS CSV export"]
 
     subgraph clients["Clients"]
-        web["Web dashboard<br/>Next.js, server-rendered"]
-        android["Android app<br/>offline-first, planned"]
+        web["Web dashboard<br/>Next.js, BFF"]
+        android["Android app<br/>Room + WorkManager"]
     end
 
     subgraph backend["Backend"]
-        api["API<br/>FastAPI, stateless, N replicas"]
-        worker["Worker<br/>claims jobs with SKIP LOCKED"]
+        api["API<br/>FastAPI, stateless,<br/>--scale api=N"]
+        worker["worker<br/>Postgres job queue<br/>+ outbox relay"]
+        celery["celery<br/>order projection"]
     end
 
-    subgraph data["State"]
-        pg[("PostgreSQL<br/>data, RLS, ledger,<br/>event log, job queue")]
-        redis[("Redis<br/>rate limits")]
-        s3[("S3-compatible storage<br/>receipt photos, imports")]
+    subgraph state["State"]
+        pg[("PostgreSQL<br/>RLS, ledger, event log,<br/>job queue, order outbox")]
+        redis[("Redis<br/>Celery broker, pub/sub,<br/>rate limits")]
+        s3[("SeaweedFS (S3 API)<br/>receipt, waste, proof photos")]
     end
 
-    claude["Claude API<br/>vision"]
+    claude["Claude API<br/>vision, behind an adapter"]
+    fcm["Firebase Cloud<br/>Messaging"]
 
     owner --> web
-    owner -.-> android
-    web -->|"REST /v1, tokens in httpOnly cookies"| api
-    android -.->|"REST /v1"| api
+    owner --> android
+    web -->|"REST /v1, tokens in<br/>httpOnly cookies"| api
+    web <-.->|"SSE live orders"| api
+    android -->|"REST /v1, idempotent ops"| api
+    delivery -->|"signed webhooks"| api
+    pos -->|"presigned PUT"| s3
     web -->|"presigned PUT"| s3
-    pos -->|"upload"| s3
+    android -->|"presigned PUT"| s3
     api --> pg
-    api --> redis
     api -->|"presign only"| s3
+    api --> redis
     worker --> pg
     worker --> s3
     worker -->|"receipt photos"| claude
+    worker -->|"push"| fcm
+    worker -->|"outbox rows"| redis
+    redis --> celery
+    celery --> pg
+    celery -->|"publish order"| redis
+    fcm -.-> android
 ```
 
 **Why this shape**
 
-- **One Postgres does four jobs**: business data, the append-only event log, the job queue and the ledger. A job is enqueued in the same transaction as the change that caused it, so the queue is also the outbox, and there is no second system to keep consistent.
+- **Postgres is the system of record for everything that must not be lost**: business data, the append-only event log, the ledger, the job queue and the order outbox. A job or outbox row is written in the same transaction as the change that caused it, so there is no dual-write problem.
+- **Celery is used where throughput matters, not for correctness.** Webhooks write the raw event and an outbox row in one transaction; a relay moves outbox rows to Celery on Redis and deletes them in the same transaction as the publish. A broker outage leaves the rows in place. Projection tasks are idempotent and take a per-order advisory lock.
 - **The API never touches file bytes.** Clients upload straight to storage with a presigned URL.
-- **The web app is a backend-for-frontend.** The Next.js server holds the tokens in httpOnly cookies and calls the API server-side, so browser JavaScript never sees a token.
-- **Redis holds only what can be lost** (rate-limit buckets). If it is down, the limiter fails open and the app keeps working.
+- **The web app is a backend-for-frontend.** The Next.js server holds tokens in httpOnly cookies and calls the API server-side, so browser JavaScript never sees a token.
+- **Redis holds only what can be lost or rebuilt**: the Celery broker, live-feed pub/sub (so any API replica can serve any stream) and rate-limit buckets. The limiter fails open.
 
 ### Modules
 
-The backend is split into modules that may only call each other through a public `service.py`. The rule is enforced in CI by `import-linter`, so extracting a module into a service later is mechanical.
+Modules call each other only through a public `service.py`. `import-linter` enforces it in CI, so extracting one into a service later is mechanical.
 
 ```mermaid
 flowchart TB
     subgraph insight["Insight"]
-        ledger["ledger<br/>double-entry postings,<br/>profit reports"]
+        ledger["ledger<br/>postings, profit reports"]
     end
     subgraph ops["Operations"]
-        receipts["receipts<br/>upload, extraction,<br/>review, evals"]
-        orders["orders<br/>import, event log,<br/>projection, replay"]
-        scheduling["scheduling<br/>staff, shifts, labor cost"]
-        checklists["checklists<br/>templates, daily runs"]
+        receipts["receipts<br/>upload, extract, review, evals"]
+        orders["orders<br/>event log, projection, replay, SSE"]
+        integrations["integrations<br/>delivery webhooks"]
+        scheduling["scheduling<br/>staff, shifts, labor"]
+        checklists["checklists<br/>templates, runs, proof photos"]
     end
     subgraph spine["Spine"]
         menu["menu<br/>recipes, costing,<br/>price watch, matrix"]
-        inventory["inventory<br/>ingredients, suppliers,<br/>price history"]
+        inventory["inventory<br/>ingredients, suppliers,<br/>prices, stock, waste"]
     end
     subgraph platform["Platform"]
-        auth["auth<br/>JWT, refresh rotation"]
+        auth["auth<br/>JWT, memberships, invites"]
         alerts["alerts"]
+        push["push<br/>FCM adapter"]
         jobs["job queue"]
     end
 
     ledger --> orders
     ledger --> menu
     ledger --> scheduling
+    ledger --> inventory
     orders --> menu
+    integrations --> orders
     receipts --> inventory
     receipts --> alerts
     menu --> inventory
+    menu --> orders
+    inventory --> alerts
     checklists --> alerts
+    alerts --> push
 ```
 
 ## How the data flows
@@ -161,24 +200,25 @@ sequenceDiagram
     Worker->>DB: save lines (cached by image hash)
     Owner->>Web: review, least certain lines first
     Web->>API: confirm (If-Match, every line decided)
-    API->>DB: prices + eval label + alert if a price moved 5%
+    API->>DB: prices + stock receipts + eval labels + alert if a price moved
     Note over API,DB: Menu costs, price watch and the ledger's<br/>food cost all read the new price
 ```
 
-### A sale becomes a balanced ledger entry
+### A sale becomes a balanced ledger entry and a live order
 
 ```mermaid
 flowchart LR
-    csv["Sales export<br/>CSV"] --> job1["import_sales job"]
-    job1 --> events[("order_events<br/>append-only,<br/>unique on content hash")]
-    events --> proj["orders<br/>projection, only moves forward"]
-    proj -->|"enqueued in the<br/>same transaction"| job2["post_order job"]
-    job2 --> ledger[("ledger<br/>entries per transaction<br/>sum to zero")]
+    hook["Webhook or<br/>CSV import"] --> events[("order_events<br/>append-only,<br/>sequence per order")]
+    hook --> outbox[("order_outbox<br/>same transaction")]
+    outbox --> relay["relay"] --> celery["Celery task"]
+    celery --> orders["orders<br/>projection"]
+    celery -->|"after commit"| pubsub["Redis pub/sub"] --> sse["SSE to the web<br/>and any client"]
+    orders -->|"same transaction"| job["post_order job"] --> ledger[("ledger<br/>entries per transaction<br/>sum to zero")]
     ledger --> report["Profit by day,<br/>channel and dish"]
     shifts["Schedule<br/>labor cost"] --> report
 ```
 
-Re-importing the same file is a no-op. A corrected order is a new event: the ledger reverses the old posting and posts the new one, so the books always net to the latest version and nothing is ever edited.
+A redelivered webhook is a no-op. A corrected order is a new event: the ledger reverses the old posting and posts the new one, so the books always net to the latest version and nothing is edited.
 
 ## Engineering decisions worth reading
 
@@ -186,23 +226,38 @@ Re-importing the same file is a no-op. A corrected order is a new event: the led
 |---|---|---|
 | **Tenant isolation in the database** | Every table has `tenant_id` and a Postgres row-level security policy; the API connects as a non-superuser. One forgotten `WHERE` cannot leak another restaurant's data. A test proves cross-tenant reads return nothing. | `backend/migrations/versions/0001_tenants_inventory.py`, `backend/tests/test_rls.py` |
 | **Double-entry, append-only ledger** | A deferred constraint trigger refuses to commit a transaction whose entries don't sum to zero. The app role has no `UPDATE` or `DELETE` on the books; corrections are reversing entries. | `backend/migrations/versions/0012_ledger.py`, `backend/app/ledger/` |
-| **Postgres as the job queue** | `SELECT ... FOR UPDATE SKIP LOCKED`, with the handler running in a savepoint inside the claiming transaction. Enqueue is transactional with the state change, so no dual-write problem and one fewer system to run. | `backend/app/jobs.py`, `backend/tests/test_jobs.py` |
-| **No double-booked shifts, guaranteed** | An exclusion constraint over a `tstzrange` makes overlapping shifts for one person impossible, even under concurrent edits. The UI explains the conflict; the database enforces it. | `backend/migrations/versions/0008_scheduling.py` |
-| **Recipe cycles blocked by a trigger** | A recursive CTE under a per-tenant advisory lock stops A→B→A on every write path, including two concurrent edits that would each pass alone. | `backend/migrations/versions/0003_recipe_cycle_guard.py` |
+| **Event log plus projection for orders** | Platforms deliver at least once and out of order. Raw events are append-only, orders are rebuilt from them, and dedup is by platform event id and sequence, not content, so A, then B, then A converges to A. | `backend/app/orders/`, `0019_order_outbox.py` |
+| **Outbox before the broker** | Enqueue is transactional with the state change; the relay deletes a row only in the transaction that published it. Broker down means rows wait, never vanish. | `backend/app/orders/tasks.py` |
+| **Live feed that scales out** | Each SSE connection subscribes to a per-restaurant Redis channel, so any API replica serves any client. Heartbeats, and `Last-Event-ID` resume from a backlog. | `backend/app/orders/stream.py` |
+| **Postgres as the job queue** | `SELECT ... FOR UPDATE SKIP LOCKED`, handler in a savepoint inside the claiming transaction. One fewer system, and enqueue is transactional. | `backend/app/jobs.py` |
+| **No double-booked shifts, guaranteed** | An exclusion constraint over a `tstzrange` makes overlapping shifts for one person impossible, even under concurrent edits. The UI explains it; the database enforces it. | `backend/migrations/versions/0008_scheduling.py` |
+| **Stock as signed deltas** | Append-only movements with client-generated UUIDv7 ids make offline writes idempotent and commutative. A count is converted to a delta server-side at the count's timestamp. | `backend/migrations/versions/0014_stock.py` |
+| **Recipe cycles blocked by a trigger** | A recursive CTE under a per-tenant advisory lock stops A to B to A on every write path, including two concurrent edits that would each pass alone. | `backend/migrations/versions/0003_recipe_cycle_guard.py` |
 | **Exact cost attribution** | Recipe cost is linear in ingredient prices, so re-costing with one price changed at a time splits a cost move into shares that add up exactly, through shared sub-recipes too. | `backend/app/menu/costing.py` |
-| **Money is never a float** | Exact `Decimal` cents end to end, rounded once at the output boundary, half-even. Cost and margin on screen always add up to the price. | `backend/app/money.py` |
+| **Money is never a float** | Integer cents or exact `Decimal` end to end, rounded once at the output boundary. Cost and margin on screen always add up to the price. | `backend/app/money.py` |
 | **Refresh-token rotation with reuse detection** | Short-lived access JWTs plus opaque refresh tokens stored as hashes. Replaying a used refresh token revokes the whole family. | `backend/app/auth/service.py` |
-| **HTTP-native concurrency** | `ETag` / `If-Match` on a version column (412 on a stale write, 428 if missing), client-generated UUIDv7 ids for idempotent creates, cursor pagination, RFC 9457 errors. | `backend/app/api.py`, `backend/app/crud.py` |
-| **The model is measured, not trusted** | Owner corrections are stored next to the model's output. A CLI harness scores per-field accuracy, cost and latency per model and prompt version, and calibrates the confidence threshold. | `backend/app/receipts/evals.py` |
-| **One design-token source, contrast-checked** | Colors live in `design/tokens.json`. The generator refuses to emit CSS if any text or chart pair is below WCAG AA in either theme, and CI fails on drift. | `design/build-tokens.mjs` |
-| **Charts without a chart library** | Trend bars, sparklines and the matrix are server-rendered HTML and SVG: no client JavaScript, CSS tooltips that work with the keyboard, and a text equivalent for every figure. | `web/src/app/(app)/daily-chart.tsx` |
+| **HTTP-native concurrency** | `ETag` / `If-Match` on a version column (412 on a stale write), client UUIDv7 ids for idempotent creates, cursor pagination, RFC 9457 errors. | `backend/app/api.py`, `backend/app/crud.py` |
+| **The model is measured, not trusted** | Owner corrections are stored next to the model's output. A CLI harness scores per-field accuracy, cost and latency per model and prompt version, and calibrates the confidence threshold. It is never run in CI. | `backend/app/receipts/evals.py` |
+| **One design-token source, contrast-checked** | Colors live in `design/tokens.json`. The generator refuses to emit CSS if a text or chart pair is below WCAG AA in either theme; the Android repo generates its theme from the same file. CI fails on drift. | `design/build-tokens.mjs` |
+
+## Metrics
+
+Real measurements only. Anything not yet measured on real data says so.
+
+| Metric | Value |
+|---|---|
+| Backend tests | 138 test functions against a real Postgres and Redis (counted from the source, see CI for pass/fail) |
+| Receipt extraction accuracy, cost per receipt, latency | TBD, measure (harness is built; needs confirmed real receipts and an API key) |
+| Order ingestion throughput under load, duplicates dropped | TBD, measure |
+| API p95 latency | TBD, measure |
+| Time saved per week vs the owner's baseline | TBD, measure |
 
 ## Run it locally
 
-Requires Docker. Everything runs in Compose; the only paid dependency is the Claude API, and it is optional (the demo ships with receipts already parsed).
+Requires Docker. Everything runs in Compose. The only paid dependency is the Claude API, and it is optional.
 
 ```bash
-# 1. Start the stack: Postgres, Redis, storage, migrations, API, worker, web
+# 1. Start the stack: Postgres, Redis, storage, migrations, API, worker, celery, web
 DEMO_LOGIN=1 docker compose -f infra/docker-compose.yml up --build -d
 
 # 2. Seed a demo restaurant: four weeks of orders, shifts, recipes, receipts and price changes
@@ -213,7 +268,7 @@ Open <http://localhost:3000>. With `DEMO_LOGIN=1` the sign-in form is prefilled 
 
 Demo dates are relative to the day you seed. To refresh an old demo: `... run --rm migrate python -m app.seed --reset`.
 
-To parse real receipt photos, set `ANTHROPIC_API_KEY` in your environment before `up`. Without it, parse jobs retry with backoff and everything else works.
+To parse real receipt photos, set `ANTHROPIC_API_KEY` before `up`; without it, parse jobs retry with backoff and everything else works. To turn on push, set `FCM_SERVICE_ACCOUNT_JSON` (see the Android repo for the app side). Delivery webhooks read `UBER_EATS_CLIENT_ID` / `UBER_EATS_CLIENT_SECRET` and per-integration secrets; they are empty by default.
 
 <details>
 <summary><b>Develop without Docker for the app code</b></summary>
@@ -226,9 +281,9 @@ docker compose -f infra/docker-compose.yml up -d postgres redis seaweedfs
 cd backend
 cp .env.example .env
 uv sync
-uv run alembic upgrade head
+uv run python -m alembic upgrade head
 uv run python -m app.seed
-uv run uvicorn app.main:app --port 8001
+uv run python -m uvicorn app.main:app --port 8001
 
 # Web (Node 20), in a second terminal
 cd web
@@ -238,6 +293,8 @@ API_URL=http://localhost:8001 DEMO_LOGIN=1 npm run dev
 
 </details>
 
+The Android app lives in its own repository: [DineOS-android](https://github.com/PranjolDas10/DineOS-android).
+
 ## Tests and quality gates
 
 CI (`.github/workflows/ci.yml`) runs four jobs on every pull request:
@@ -246,39 +303,38 @@ CI (`.github/workflows/ci.yml`) runs four jobs on every pull request:
 |---|---|
 | **backend** | `ruff` lint and format, `mypy --strict`, `import-linter` module boundaries, migrations from scratch, `pytest` against a real Postgres and Redis |
 | **web** | design tokens regenerate without drift (including the contrast check), ESLint, TypeScript, production build |
-| **e2e** | Playwright against a real, seeded API: sign-in, a full receipt review, the schedule refusing an overlap, the command menu, and `axe-core` on every page in light and dark |
+| **e2e** | Playwright against a real, seeded API: sign-in, receipt review, the schedule refusing an overlap, onboarding, the live order feed, and `axe-core` on every page in light and dark |
 | **docker** | both images build |
 
-Tests target the hard parts, not coverage numbers: a two-connection race that must fail when the shift constraint is removed, a ledger transaction that must not commit unbalanced, cross-tenant reads that must return nothing, and hand-derived expected values for every cost calculation. The Claude API is never called in tests or CI.
+Tests target the hard parts, not coverage numbers: a two-connection race that must fail when the shift constraint is removed, a ledger transaction that must not commit unbalanced, cross-tenant reads that must return nothing, a broker outage that must not lose an outbox row, and hand-derived expected values for every cost calculation. The Claude API is never called in tests or CI.
 
 ```bash
-cd backend && uv run pytest            # needs the Compose Postgres and Redis
-cd web && npx playwright test          # needs a seeded API and the web server
+cd backend && uv run python -m pytest   # needs the Compose Postgres and Redis; stop the compose worker and celery first
+cd web && npx playwright test           # needs a seeded API and the web server
 ```
 
 ## Repository layout
 
 ```
 backend/     FastAPI app: one folder per module (models, schemas, service, router)
-  app/         menu, inventory, orders, receipts, scheduling, checklists, ledger, alerts, auth
+  app/         menu, inventory, orders, integrations, receipts, scheduling, checklists,
+               ledger, alerts, push, auth
   migrations/  hand-written SQL migrations (RLS policies, triggers, constraints)
   tests/       pytest, real Postgres
 web/         Next.js dashboard (App Router, server components, typed client from OpenAPI)
   e2e/         Playwright + axe-core
-design/      tokens.json, the token generator, wireframes, screenshots
+design/      tokens.json, the token generator, brand mark and favicon generator, screenshots
 infra/       docker-compose.yml, Postgres role bootstrap
 ```
 
-## Who it is for
+## Deploying
 
-One real user today: the owner of a family-run Indian restaurant, who currently pieces these numbers together from the point of sale, delivery-app statements and paper receipts. The design targets three situations: the owner on the kitchen floor (phone, one hand, interrupted), the owner at night (laptop, dense numbers), and someone opening the demo for thirty seconds.
+The Compose file is the deployment unit: the same images run locally and on a single VM. A Terraform and hosted-demo kit is planned and not in this repository yet.
 
 ## Status
 
-**Built:** multi-tenant spine (ingredients, recipes, menu, food cost), auth, job queue, receipt ingestion and review, eval harness, scheduling, closing checklists, rate limiting, structured logs and metrics, order inbox, profitability ledger, and the web dashboard (profit, menu costs with price watch and matrix, receipts, schedule, alerts; light and dark; phone layout).
+**Built:** the multi-tenant spine, auth with memberships and invites, job queue, receipt ingestion and review, eval harness, scheduling, closing checklists, stock and waste, order inbox with Celery projection and a live feed, delivery webhooks, the profitability ledger, push, rate limiting, structured logs and metrics, the web dashboard (light and dark, phone layout) and the Android app.
 
-**Next:** offline-first Android app (Room as the local source of truth, a sync queue, conflict merge), a public demo deployment, and first measured numbers from real receipts.
-
-**Not measured yet:** receipt extraction accuracy and cost per receipt, time saved per week, and API latency under load. They will be reported here when measured on real data, not estimated.
+**Next:** web pages for stock, checklists and integrations, customers and purchase orders, a public demo deployment, and first measured numbers from real receipts and a load test.
 
 **Deliberately out of scope:** loyalty, online ordering, kitchen display, marketing. Existing point-of-sale products already ship those; this project goes deep on a few hard problems instead.

@@ -216,9 +216,9 @@ async def seed(password: str, reset: bool = False) -> None:
         await conn.execute(
             text("DELETE FROM users WHERE lower(email) = ANY(:e)"), {"e": [EMAIL, STAFF_EMAIL]}
         )
-    tenant = await create_owner("Curry Original (demo)", EMAIL, password, TZ)
+    tenant = await create_owner("Spice Route Kitchen (demo)", EMAIL, password, TZ)
     # A second, newly opened location: the restaurant switcher has somewhere to go.
-    second = await create_owner("Curry Original Downtown (demo)", EMAIL, password, TZ)
+    second = await create_owner("Spice Route Downtown (demo)", EMAIL, password, TZ)
     async with owner.begin() as conn:
         # A staff login for the role-aware views: checklists, stock, waste, scanning; no money.
         staff_id = await conn.scalar(

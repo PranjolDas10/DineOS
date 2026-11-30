@@ -1,4 +1,4 @@
-"""Mock Curry Original menu with hand-computed costs.
+"""Mock Indian restaurant menu with hand-computed costs.
 
 These are test check values, not owner measurements. Round pack prices keep the arithmetic
 checkable by hand; every expected number below is derived in a comment.

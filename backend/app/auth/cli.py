@@ -1,6 +1,6 @@
 """Bootstrap a restaurant (tenant) and its owner account (self-serve: POST /v1/auth/signup).
 
-    uv run python -m app.auth.cli --tenant "Curry Original" --email owner@example.com
+    uv run python -m app.auth.cli --tenant "Spice Route Kitchen" --email owner@example.com
         [--timezone America/New_York]   (IANA name; business days are local days)
     docker compose run --rm migrate python -m app.auth.cli ...   # same, in Docker
 
