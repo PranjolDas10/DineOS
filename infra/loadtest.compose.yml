@@ -9,6 +9,7 @@
 # --no-deps: without it, `run` resets the scaled services to one container each.
 # CELERY_CONCURRENCY sets processes per celery container (default 2).
 # Afterwards: docker compose -f infra/docker-compose.yml up -d --remove-orphans worker celery
+# It writes into the dev database (4 restaurants and 10k orders per run): reseed afterwards.
 
 x-loadtest-uber: &loadtest-uber
   UBER_EATS_CLIENT_ID: loadtest
