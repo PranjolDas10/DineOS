@@ -7,6 +7,8 @@ repos:
       - id: end-of-file-fixer
       - id: trailing-whitespace
       - id: check-yaml
+        # Syntax only: Compose files use custom tags (!reset in infra/loadtest.compose.yml).
+        args: [--unsafe]
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.2
     hooks:
