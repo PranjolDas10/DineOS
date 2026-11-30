@@ -7,6 +7,7 @@ import { amount, channelName, money, moneyWhole } from "@/lib/format";
 import { addDays, dayLabel, zoned, zonedToUtc } from "@/lib/time";
 
 import { addToMenu, rebuild } from "./actions";
+import { LiveOrders } from "./live";
 
 export const metadata: Metadata = { title: "Orders" };
 
@@ -77,7 +78,11 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
     <div className="rise mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Orders</h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-semibold">Orders</h1>
+            {/* Only today changes: past days are settled. */}
+            {day === today && <LiveOrders />}
+          </div>
           <p className="max-w-[65ch] text-fg-muted">Dine-in, takeout and every delivery app in one list, a day at a time.</p>
         </div>
         <nav aria-label="Day" className="flex items-center gap-2">
@@ -166,7 +171,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
         <section className="panel grid justify-items-center gap-2 p-10 text-center">
           <Inbox aria-hidden className="size-6 text-fg-muted" />
           <h2 className="font-semibold">No orders on {day === today ? "today yet" : dayLabel(day)}</h2>
-          <p className="max-w-[45ch] text-fg-muted">Orders appear here when a sales export from the till or a delivery app is imported.</p>
+          <p className="max-w-[45ch] text-fg-muted">Orders appear here as they come in from pickup and the delivery apps, or when a sales export from the till is imported.</p>
         </section>
       ) : (
         <>
