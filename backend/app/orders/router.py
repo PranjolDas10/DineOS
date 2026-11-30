@@ -3,14 +3,15 @@ from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Header, Query, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import select
 
 from app import crud, jobs, storage
 from app.api import Limit, Page, Problem, etag
 from app.auth.service import Claims, Managers, TenantSession
-from app.orders import service
+from app.orders import service, stream
 from app.orders.models import Order, OrderItem, SalesImport
 
 # Money (costs, sales, wages): owners and managers only.
@@ -143,6 +144,30 @@ async def unmatched(session: TenantSession, since: AwareDatetime | None = None) 
     """Sold items that match no menu item (default: the last 28 days)."""
     since = since or datetime.now(UTC) - timedelta(days=28)
     return {"since": since, "items": await service.unmatched_sales(session, since)}
+
+
+# Declared before /orders/{order_id}, or "stream" would be read as an order id.
+@router.get(
+    "/orders/stream",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}}},
+)
+async def stream_orders(
+    request: Request,
+    claims: Claims,
+    session: TenantSession,
+    last_event_id: Annotated[str | None, Header()] = None,
+) -> StreamingResponse:
+    """Live feed of order changes as Server-Sent Events: `event: order`, `id:` = the order
+    event id, `data:` = {"result": new|updated|resync, "event_id", "order": OrderOut}.
+    A comment line every 15 s keeps idle connections open. Reconnect with Last-Event-ID to
+    get the changes you missed first (as result "resync")."""
+    body = await stream.open_stream(session, claims["tid"], last_event_id, request)
+    return StreamingResponse(
+        body,
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/orders/{order_id}", response_model=OrderDetail)

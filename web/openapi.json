@@ -4014,6 +4014,57 @@
         }
       }
     },
+    "/v1/orders/stream": {
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Stream Orders",
+        "description": "Live feed of order changes as Server-Sent Events: `event: order`, `id:` = the order\nevent id, `data:` = {\"result\": new|updated|resync, \"event_id\", \"order\": OrderOut}.\nA comment line every 15 s keeps idle connections open. Reconnect with Last-Event-ID to\nget the changes you missed first (as result \"resync\").",
+        "operationId": "stream_orders",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "last-event-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/event-stream": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/orders/{order_id}": {
       "get": {
         "tags": [

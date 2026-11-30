@@ -1060,6 +1060,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/orders/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Orders
+         * @description Live feed of order changes as Server-Sent Events: `event: order`, `id:` = the order
+         *     event id, `data:` = {"result": new|updated|resync, "event_id", "order": OrderOut}.
+         *     A comment line every 15 s keeps idle connections open. Reconnect with Last-Event-ID to
+         *     get the changes you missed first (as result "resync").
+         */
+        get: operations["stream_orders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/orders/{order_id}": {
         parameters: {
             query?: never;
@@ -5477,6 +5500,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UnmatchedSales"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_orders: {
+        parameters: {
+            query?: never;
+            header?: {
+                "last-event-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
                 };
             };
             /** @description Validation Error */
