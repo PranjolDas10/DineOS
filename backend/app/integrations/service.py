@@ -50,7 +50,9 @@ def _cents(money: Any) -> int:
 
 def to_order_payload(order: dict[str, Any]) -> dict[str, Any]:
     """Uber order -> the inbox's canonical order payload (see orders/parsing.py Order.payload).
-    Raises KeyError/ValueError on a malformed order, which fails the job loudly."""
+    Raises KeyError/ValueError on a malformed order, which fails the job loudly.
+    No customer: Uber gives a first name, a last initial and an anonymized phone, and no id that
+    outlives the order, so there is nothing to recognise a returning eater by."""
     charges = (order.get("payment") or {}).get("charges") or {}
     cart_charges = (order.get("cart") or {}).get("charges") or {}
     items = []

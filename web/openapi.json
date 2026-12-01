@@ -4194,6 +4194,214 @@
         ]
       }
     },
+    "/v1/customers": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "List Customers",
+        "description": "Known customers (those a channel could identify), most recent first by default.",
+        "operationId": "list_customers",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "last_order",
+                "orders",
+                "spend"
+              ],
+              "type": "string",
+              "default": "last_order",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Name contains",
+              "title": "Q"
+            },
+            "description": "Name contains"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customer_id}": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Get Customer",
+        "operationId": "get_customer",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Customer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/reports/customers": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Customer Report",
+        "description": "Repeat rate and new vs returning customers per week, over local days from..to.",
+        "operationId": "customer_report",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/channel-fees": {
       "get": {
         "tags": [
@@ -5137,6 +5345,363 @@
           "counts"
         ],
         "title": "CountsIn"
+      },
+      "CustomerChannel": {
+        "properties": {
+          "channel": {
+            "type": "string",
+            "title": "Channel"
+          },
+          "orders": {
+            "type": "integer",
+            "title": "Orders"
+          },
+          "spend_cents": {
+            "type": "integer",
+            "title": "Spend Cents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "channel",
+          "orders",
+          "spend_cents"
+        ],
+        "title": "CustomerChannel"
+      },
+      "CustomerDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "phone_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Last4"
+          },
+          "orders": {
+            "type": "integer",
+            "title": "Orders"
+          },
+          "spend_cents": {
+            "type": "integer",
+            "title": "Spend Cents"
+          },
+          "avg_ticket_cents": {
+            "type": "integer",
+            "title": "Avg Ticket Cents"
+          },
+          "first_order_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Order At"
+          },
+          "last_order_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Order At"
+          },
+          "recent_orders": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerOrder"
+            },
+            "type": "array",
+            "title": "Recent Orders"
+          },
+          "top_dishes": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerDish"
+            },
+            "type": "array",
+            "title": "Top Dishes"
+          },
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerChannel"
+            },
+            "type": "array",
+            "title": "Channels"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "phone_last4",
+          "orders",
+          "spend_cents",
+          "avg_ticket_cents",
+          "first_order_at",
+          "last_order_at",
+          "recent_orders",
+          "top_dishes",
+          "channels"
+        ],
+        "title": "CustomerDetail",
+        "description": "Totals and averages leave out cancelled orders; recent_orders (latest 50) shows them."
+      },
+      "CustomerDish": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "sales_cents": {
+            "type": "integer",
+            "title": "Sales Cents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "quantity",
+          "sales_cents"
+        ],
+        "title": "CustomerDish"
+      },
+      "CustomerOrder": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "channel": {
+            "type": "string",
+            "title": "Channel"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "placed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Placed At"
+          },
+          "total_cents": {
+            "type": "integer",
+            "title": "Total Cents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "channel",
+          "status",
+          "placed_at",
+          "total_cents"
+        ],
+        "title": "CustomerOrder"
+      },
+      "CustomerOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "First name and last initial, when the channel gave one"
+          },
+          "phone_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Last4"
+          },
+          "orders": {
+            "type": "integer",
+            "title": "Orders"
+          },
+          "spend_cents": {
+            "type": "integer",
+            "title": "Spend Cents"
+          },
+          "avg_ticket_cents": {
+            "type": "integer",
+            "title": "Avg Ticket Cents"
+          },
+          "first_order_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Order At"
+          },
+          "last_order_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Order At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "phone_last4",
+          "orders",
+          "spend_cents",
+          "avg_ticket_cents",
+          "first_order_at",
+          "last_order_at"
+        ],
+        "title": "CustomerOut"
+      },
+      "CustomerPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "CustomerPage"
+      },
+      "CustomerReport": {
+        "properties": {
+          "orders": {
+            "type": "integer",
+            "title": "Orders",
+            "description": "All counted orders in the window"
+          },
+          "identified_orders": {
+            "type": "integer",
+            "title": "Identified Orders",
+            "description": "Of those, orders from a known customer"
+          },
+          "customers": {
+            "type": "integer",
+            "title": "Customers",
+            "description": "Known customers with an order in the window"
+          },
+          "repeat_customers": {
+            "type": "integer",
+            "title": "Repeat Customers",
+            "description": "Of those, how many ordered 2+ times in it"
+          },
+          "repeat_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat Rate",
+            "description": "repeat_customers / customers; null if none"
+          },
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerWeek"
+            },
+            "type": "array",
+            "title": "Weeks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "orders",
+          "identified_orders",
+          "customers",
+          "repeat_customers",
+          "repeat_rate",
+          "weeks"
+        ],
+        "title": "CustomerReport"
+      },
+      "CustomerWeek": {
+        "properties": {
+          "week_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Week Start",
+            "description": "Monday, restaurant time"
+          },
+          "new_customers": {
+            "type": "integer",
+            "title": "New Customers"
+          },
+          "returning_customers": {
+            "type": "integer",
+            "title": "Returning Customers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "week_start",
+          "new_customers",
+          "returning_customers"
+        ],
+        "title": "CustomerWeek"
       },
       "DayProfit": {
         "properties": {

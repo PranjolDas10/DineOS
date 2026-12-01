@@ -176,7 +176,53 @@ MAINS = ["Butter Chicken"] * 5 + ["Paneer Makhani"] * 3 + ["Lamb Rogan Josh"] * 
 MAINS += ["Chana Masala"] * 2 + ["Saag Paneer"] * 2 + ["Chef's Special"]
 SIDES = ["Garlic Naan"] * 4 + ["Basmati Rice"] * 2 + ["Mango Lassi"]
 # channel: (orders per weekday, commission bps)
-CHANNELS = {"dine_in": (26, 0), "ubereats": (11, 3000), "doordash": (8, 2500)}
+CHANNELS = {"dine_in": (26, 0), "ubereats": (11, 3000), "doordash": (8, 2500), "pickup": (6, 0)}
+# Regulars. Pickup orders carry a phone (the restaurant's own site knows it), DoorDash orders a
+# platform customer id; dine-in and Uber Eats orders stay anonymous, as in real data. People
+# early in the list order often and the long tail once or twice (weights below), so the repeat
+# rate lands near what a neighbourhood restaurant sees. 555-010x numbers are fiction.
+FIRST = [
+    "Aarav",
+    "Priya",
+    "Mateo",
+    "Sofia",
+    "Jonah",
+    "Leila",
+    "Dev",
+    "Hannah",
+    "Omar",
+    "Chloe",
+    "Ravi",
+    "Mei",
+    "Noah",
+    "Ananya",
+    "Luca",
+    "Zoe",
+    "Imran",
+    "Elena",
+    "Kabir",
+    "Grace",
+    "Tomas",
+    "Isha",
+    "Ben",
+    "Amara",
+    "Yusuf",
+    "Nina",
+    "Arjun",
+    "Camila",
+    "Felix",
+    "Sana",
+    "Owen",
+    "Tara",
+    "Hugo",
+    "Lena",
+    "Vikram",
+    "Maya",
+]
+LAST = ["Mehta", "Nair", "Alvarez", "Rossi", "Kim", "Haddad", "Patel"]
+PEOPLE = [
+    f"{FIRST[i % len(FIRST)]} {LAST[i % len(LAST)]}" for i in range(220)
+]  # 36 and 7: no repeats
 # name: (hourly_rate_cents, role on their shifts, local (start, end) per day)
 STAFF = {
     "Ravi": (2400, "head cook", ("10:30", "21:30")),
@@ -370,6 +416,8 @@ async def seed(password: str, reset: bool = False) -> None:
     async with SessionLocal() as session, session.begin():
         await set_tenant(session, tenant)
         n = 0
+        crng = random.Random(13)  # its own stream: who ordered never shifts the order data
+        weights = [1 / (i + 1) ** 0.7 for i in range(len(PEOPLE))]
         for d in range(DAYS):
             day = today - timedelta(days=d)
             busy = 1.4 if day.weekday() >= 4 else 1.0  # Friday-Sunday
@@ -377,6 +425,13 @@ async def seed(password: str, reset: bool = False) -> None:
                 for i in range(round(per_day * busy * rng.uniform(0.8, 1.2))):
                     n += 1
                     payload = _order(rng, n, channel, day, tz)
+                    if channel in ("pickup", "doordash"):
+                        who = crng.choices(range(len(PEOPLE)), weights)[0]
+                        payload["customer"] = (
+                            orders.phone_customer(f"+1 555 010 {who:04d}", PEOPLE[who])
+                            if channel == "pickup"
+                            else orders.platform_customer(channel, f"dd-cust-{who}", PEOPLE[who])
+                        )
                     if d == 0 and channel == "ubereats" and i == 0:  # a cancel today, for the demo
                         payload["status"] = "cancelled"
                     await orders.ingest(session, "dineos", payload, None)

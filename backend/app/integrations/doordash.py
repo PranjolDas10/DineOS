@@ -19,6 +19,8 @@ used: the webhook is live, so the time we receive it stands in for placed_at.
 from datetime import datetime
 from typing import Any
 
+from app.orders import service as orders
+
 SOURCE = "doordash"
 CHANNEL = "doordash"  # same channel name the CSV exports use, so reports group them together
 
@@ -48,7 +50,7 @@ def to_order_payload(order: dict[str, Any], received_at: datetime) -> dict[str, 
             )
     if not items:
         raise ValueError("order has no items")
-    return {
+    payload = {
         "external_id": str(order["id"]),
         "channel": CHANNEL,
         "placed_at": received_at.isoformat(),
@@ -56,3 +58,8 @@ def to_order_payload(order: dict[str, Any], received_at: datetime) -> dict[str, 
         "tip_cents": int(order.get("merchant_tip_amount") or 0),
         "items": items,
     }
+    consumer = order.get("consumer") or {}  # UNVERIFIED path, like the rest of the order
+    name = " ".join(str(consumer[k]) for k in ("first_name", "last_name") if consumer.get(k))
+    if known := orders.platform_customer(SOURCE, str(consumer.get("id") or ""), name):
+        payload["customer"] = known
+    return payload

@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Tags, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Repeat, Tags, Trash2, TriangleAlert } from "lucide-react";
 
 import { api, me, must, type Schemas } from "@/lib/api";
 import { dayRange, moneyWhole, percent } from "@/lib/format";
 import { addDays } from "@/lib/time";
+
+import { REPORT_DAYS } from "./customers/lib";
 
 import { ChannelBars } from "./channel-bars";
 import { DailyChart, Sparkline } from "./daily-chart";
@@ -43,10 +45,12 @@ export default async function ProfitPage({ searchParams }: PageProps<"/">) {
   const range = (a: string, b: string) => ({ params: { query: { from: a, to: b } } });
 
   // The same window one period earlier, for the "vs previous" changes.
-  const [report, before, watch] = await Promise.all([
+  const [report, before, watch, customers] = await Promise.all([
     client.GET("/v1/reports/profit", range(from, to)).then(must),
     client.GET("/v1/reports/profit", range(addDays(from, -days), addDays(from, -1))).then(must),
     client.GET("/v1/reports/margin-watch", { params: { query: { days } } }).then(must),
+    // Not tied to the range above: a week is too short to see anyone come back.
+    client.GET("/v1/reports/customers", { params: { query: { from: addDays(to, -(REPORT_DAYS - 1)), to } } }).then(must),
   ]);
   const now = totals(report);
   const prev = totals(before);
@@ -182,6 +186,26 @@ export default async function ProfitPage({ searchParams }: PageProps<"/">) {
           </span>
           <span className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-accent-text">
             See which
+            <ArrowRight aria-hidden className="size-4" />
+          </span>
+        </Link>
+      )}
+
+      {customers.repeat_rate !== null && (
+        <Link
+          href="/customers"
+          className="panel flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-4 transition-colors hover:border-line-strong"
+        >
+          <Repeat aria-hidden className="size-4 text-fg-muted" />
+          <span className="font-medium">
+            {Math.round(customers.repeat_rate * 100)}% of known customers came back
+          </span>
+          <span className="text-fg-muted">
+            {customers.repeat_customers} of {customers.customers} ordered twice or more in the last {REPORT_DAYS} days. We can
+            tell who ordered on {percent(customers.identified_orders, customers.orders)} of orders.
+          </span>
+          <span className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-accent-text">
+            See customers
             <ArrowRight aria-hidden className="size-4" />
           </span>
         </Link>

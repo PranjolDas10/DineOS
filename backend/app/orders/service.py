@@ -25,7 +25,7 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, insert, literal_column, select, text
+from sqlalchemy import delete, func, insert, literal_column, select, text, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,7 +34,9 @@ from app import crud, jobs, storage
 from app.api import Problem
 from app.inventory import service as inventory
 from app.menu import service as menu
-from app.orders import parsing
+from app.orders import customers, parsing
+from app.orders.customers import phone_customer as phone_customer  # public: adapters
+from app.orders.customers import platform_customer as platform_customer  # use these two
 from app.orders.models import Order, OrderEvent, OrderItem, SalesImport
 
 
@@ -243,6 +245,13 @@ async def project(
     if row is None:
         return "stale"
     order_id: UUID = row["id"]
+    if payload.get("customer"):
+        # After the guarded upsert, so a stale event can't touch the customer either. Only when
+        # the payload names one: a version without it never un-links the order.
+        customer_id = await customers.upsert(session, payload["customer"])
+        await session.execute(
+            update(Order).where(Order.id == order_id).values(customer_id=customer_id)
+        )
     await session.execute(delete(OrderItem).where(OrderItem.order_id == order_id))
     if items:
         await session.execute(

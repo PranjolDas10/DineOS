@@ -34,12 +34,13 @@ Everything below exists in the code and is covered by the API routers or web pag
 | **Price watch and menu matrix** | When a receipt moves a price, DineOS shows which dishes it hit, splits the change exactly by ingredient, and puts a weekly dollar figure on it. Dishes are classed into stars, plowhorses, puzzles and dogs. | `GET /v1/reports/margin-watch`, `/menu-matrix` |
 | **Stock, par levels, waste** | Append-only stock movements, on-hand computed from the latest count plus later movements, counts as server-side deltas, low-stock alerts that fire once, a waste log with reason and photo that posts to the ledger. | `inventory`, `/v1/stock`, `/v1/waste` |
 | **Unified order inbox** | Uber Eats, DoorDash and pickup webhooks plus POS CSV exports land in an append-only event log; orders are a projection that can be rebuilt by replay. The web Orders page updates live over Server-Sent Events. | `orders`, `integrations`, web `/orders` |
+| **Customers (CRM-lite)** | Customers are derived from order events where a channel can identify them (pickup phone, platform customer id) and stored with minimal personal data: first name and last initial, last four digits, and a keyed hash. Repeat rate, new vs returning per week, top dishes and channel mix per customer; the page says what share of orders it could identify. | `orders` (`/v1/customers`, `/v1/reports/customers`), web `/customers` |
 | **Scheduling** | A weekly shift grid in the restaurant's timezone. Double-booking a person is impossible: the database refuses it. Labor cost feeds the profit report. | `scheduling`, web `/schedule` |
 | **Closing checklist** | Recurring daily checklists, offline-safe check-offs, optional photo proof, overdue alerts. The Android app is the main client. | `checklists` |
 | **Alerts and push** | An alerts inbox (price changes, low stock, overdue checklist) and Firebase Cloud Messaging push, off until credentials are set. | `alerts`, `push`, web `/alerts` |
 | **Accounts and teams** | Self-serve sign-up creates a restaurant and its owner; invite managers and staff by link; one login can belong to several restaurants and switch between them; staff see a reduced app. | `auth`, web `/signup`, `/invite`, `/settings/team` |
 
-Not built yet: a web page for stock, checklists or integrations (the APIs exist), customers/CRM, purchase orders, demand forecasting, and a hosted demo.
+Not built yet: a web page for stock, checklists or integrations (the APIs exist), purchase orders, demand forecasting, and a hosted demo.
 
 ## Screenshots
 
