@@ -10,6 +10,8 @@ import { addDays, dayLabel, zoned, zonedToUtc } from "@/lib/time";
 import { createShift, deleteShift, moveShift } from "./actions";
 
 type Shift = Schemas["ShiftOut"];
+// Suggestions only: the role is free text, so a restaurant can call it whatever it does.
+const ROLES = ["server", "host", "bartender", "head cook", "line cook", "prep", "dish", "manager"];
 export type Editing = { staff: Schemas["StaffOut"]; day: string; shift: Shift | null };
 
 /** Add, move or delete one shift. The database refuses overlaps; this dialog explains which
@@ -33,6 +35,7 @@ export function ShiftEditor({
   const from = shift ?? usual;
   const [start, setStart] = useState(from ? zoned(from.starts_at, tz).time : "10:00");
   const [end, setEnd] = useState(from ? zoned(from.ends_at, tz).time : "18:00");
+  const [role, setRole] = useState(from?.role ?? "");
   const [note, setNote] = useState(shift?.note ?? "");
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -71,7 +74,7 @@ export function ShiftEditor({
 
   function save(e: React.FormEvent) {
     e.preventDefault();
-    const times = { starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), note: note.trim() || null };
+    const times = { starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), note: note.trim() || null, role: role.trim() || null };
     run(() => (shift ? moveShift(shift.id, shift.version, times) : createShift(staff.id, times)));
   }
 
@@ -112,6 +115,15 @@ export function ShiftEditor({
           {overnight ? "Ends the next day. " : ""}
           {length.toFixed(1)} hours, {money(Math.round(length * rate))} at {money(rate)}/h
         </p>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Role <span className="text-sm font-normal text-fg-muted">Optional, what they work this shift</span>
+          <input className="field" list="shift-roles" value={role} maxLength={50} autoComplete="off" onChange={(e) => setRole(e.target.value)} />
+          <datalist id="shift-roles">
+            {ROLES.map((r) => (
+              <option key={r} value={r} />
+            ))}
+          </datalist>
+        </label>
         <label className="grid gap-1.5 text-sm font-medium">
           Note <span className="text-sm font-normal text-fg-muted">Optional, e.g. &quot;closing&quot;</span>
           <input className="field" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />

@@ -79,6 +79,7 @@ export function WeekGrid({
                             <span className="block font-medium whitespace-nowrap">
                               {zoned(s.starts_at, tz).time}–{zoned(s.ends_at, tz).time}
                             </span>
+                            {s.role && <span className="block truncate font-medium text-fg-muted capitalize">{s.role}</span>}
                             <span className="block text-fg-muted">
                               {hours(s).toFixed(1)} h, {moneyWhole(cost(s))}
                             </span>
