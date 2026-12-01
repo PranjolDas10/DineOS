@@ -1146,6 +1146,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Customers
+         * @description Known customers (those a channel could identify), most recent first by default.
+         */
+        get: operations["list_customers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customers/{customer_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Customer */
+        get: operations["get_customer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Customer Report
+         * @description Repeat rate and new vs returning customers per week, over local days from..to.
+         */
+        get: operations["customer_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/channel-fees": {
         parameters: {
             query?: never;
@@ -1514,6 +1571,155 @@ export interface components {
         CountsIn: {
             /** Counts */
             counts: components["schemas"]["CountIn"][];
+        };
+        /** CustomerChannel */
+        CustomerChannel: {
+            /** Channel */
+            channel: string;
+            /** Orders */
+            orders: number;
+            /** Spend Cents */
+            spend_cents: number;
+        };
+        /**
+         * CustomerDetail
+         * @description Totals and averages leave out cancelled orders; recent_orders (latest 50) shows them.
+         */
+        CustomerDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string | null;
+            /** Phone Last4 */
+            phone_last4: string | null;
+            /** Orders */
+            orders: number;
+            /** Spend Cents */
+            spend_cents: number;
+            /** Avg Ticket Cents */
+            avg_ticket_cents: number;
+            /** First Order At */
+            first_order_at: string | null;
+            /** Last Order At */
+            last_order_at: string | null;
+            /** Recent Orders */
+            recent_orders: components["schemas"]["CustomerOrder"][];
+            /** Top Dishes */
+            top_dishes: components["schemas"]["CustomerDish"][];
+            /** Channels */
+            channels: components["schemas"]["CustomerChannel"][];
+        };
+        /** CustomerDish */
+        CustomerDish: {
+            /** Name */
+            name: string;
+            /** Quantity */
+            quantity: string;
+            /** Sales Cents */
+            sales_cents: number;
+        };
+        /** CustomerOrder */
+        CustomerOrder: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Channel */
+            channel: string;
+            /** Status */
+            status: string;
+            /**
+             * Placed At
+             * Format: date-time
+             */
+            placed_at: string;
+            /** Total Cents */
+            total_cents: number;
+        };
+        /** CustomerOut */
+        CustomerOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Name
+             * @description First name and last initial, when the channel gave one
+             */
+            name: string | null;
+            /** Phone Last4 */
+            phone_last4: string | null;
+            /** Orders */
+            orders: number;
+            /** Spend Cents */
+            spend_cents: number;
+            /** Avg Ticket Cents */
+            avg_ticket_cents: number;
+            /**
+             * First Order At
+             * Format: date-time
+             */
+            first_order_at: string;
+            /**
+             * Last Order At
+             * Format: date-time
+             */
+            last_order_at: string;
+        };
+        /** CustomerPage */
+        CustomerPage: {
+            /** Items */
+            items: components["schemas"]["CustomerOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** CustomerReport */
+        CustomerReport: {
+            /**
+             * Orders
+             * @description All counted orders in the window
+             */
+            orders: number;
+            /**
+             * Identified Orders
+             * @description Of those, orders from a known customer
+             */
+            identified_orders: number;
+            /**
+             * Customers
+             * @description Known customers with an order in the window
+             */
+            customers: number;
+            /**
+             * Repeat Customers
+             * @description Of those, how many ordered 2+ times in it
+             */
+            repeat_customers: number;
+            /**
+             * Repeat Rate
+             * @description repeat_customers / customers; null if none
+             */
+            repeat_rate: number | null;
+            /** Weeks */
+            weeks: components["schemas"]["CustomerWeek"][];
+        };
+        /** CustomerWeek */
+        CustomerWeek: {
+            /**
+             * Week Start
+             * Format: date
+             * @description Monday, restaurant time
+             */
+            week_start: string;
+            /** New Customers */
+            new_customers: number;
+            /** Returning Customers */
+            returning_customers: number;
         };
         /** DayProfit */
         DayProfit: {
@@ -5789,6 +5995,104 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    list_customers: {
+        parameters: {
+            query?: {
+                sort?: "last_order" | "orders" | "spend";
+                /** @description Name contains */
+                q?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    customer_report: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
