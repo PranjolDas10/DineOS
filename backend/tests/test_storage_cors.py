@@ -50,3 +50,27 @@ def test_storage_answers_a_browser_preflight_only_for_allowed_origins(
     assert ok.headers["access-control-allow-origin"] == "http://localhost:3100"
     assert "PUT" in ok.headers["access-control-allow-methods"]
     assert "access-control-allow-origin" not in preflight("https://evil.example").headers
+
+
+def test_an_empty_origin_setting_fails_loudly_instead_of_sending_s3_a_bad_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "web_url", "")
+    monkeypatch.setattr(settings, "cors_allowed_origins", "")
+    with pytest.raises(RuntimeError, match="CORS_ALLOWED_ORIGINS"):
+        storage.cors_origins()
+
+
+def test_ensure_bucket_creates_a_missing_bucket_then_applies_the_rules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(storage, "BUCKET", "cors-test-fresh")
+    client = storage._client(settings.s3_endpoint_url)
+    try:
+        storage.ensure_bucket()
+        rules = client.get_bucket_cors(Bucket="cors-test-fresh")["CORSRules"]
+        assert rules[0]["AllowedOrigins"] == storage.cors_origins()
+        storage.ensure_bucket()  # and again: nothing to create, same rules
+    finally:
+        client.delete_bucket_cors(Bucket="cors-test-fresh")
+        client.delete_bucket(Bucket="cors-test-fresh")
