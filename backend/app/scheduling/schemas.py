@@ -7,6 +7,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+Role = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 MAX_SHIFT = timedelta(hours=16)  # same limit as the DB CHECK; here for a readable error
 
 
@@ -48,13 +49,16 @@ class ShiftCreate(ShiftTimes):
     id: UUID | None = None
     staff_id: UUID
     note: Note | None = None
+    role: Role | None = None
 
 
 class ShiftUpdate(ShiftTimes):
     """Moving a shift. To give it to someone else, delete it and create a new one
-    (the new person's rate must be snapshotted)."""
+    (the new person's rate must be snapshotted). role is left alone unless it is sent
+    (null clears it); note is always replaced."""
 
     note: Note | None = None
+    role: Role | None = None
 
 
 class ShiftOut(BaseModel):
@@ -65,6 +69,7 @@ class ShiftOut(BaseModel):
     ends_at: datetime
     hourly_rate_cents: int
     note: str | None
+    role: str | None
     version: int
 
 

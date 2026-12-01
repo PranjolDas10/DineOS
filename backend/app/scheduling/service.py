@@ -32,6 +32,7 @@ async def create_shift(session: AsyncSession, body: ShiftCreate) -> Shift:
         "during": _range(body.starts_at, body.ends_at),
         "hourly_rate_cents": staff.hourly_rate_cents,
         "note": body.note,
+        "role": body.role,
     }
     if body.id is not None:
         values["id"] = body.id
@@ -41,7 +42,9 @@ async def create_shift(session: AsyncSession, body: ShiftCreate) -> Shift:
 async def move_shift(
     session: AsyncSession, shift_id: UUID, version: int, body: ShiftUpdate
 ) -> Shift:
-    values = {"during": _range(body.starts_at, body.ends_at), "note": body.note}
+    values: dict[str, Any] = {"during": _range(body.starts_at, body.ends_at), "note": body.note}
+    if "role" in body.model_fields_set:
+        values["role"] = body.role
     return await crud.update_versioned(session, Shift, shift_id, version, values)
 
 

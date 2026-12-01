@@ -103,7 +103,7 @@ STOCK = {
 }
 # Who each ingredient is ordered from (its default supplier and the supplier on its prices).
 SUPPLIERS = {
-    ("Metro Meat & Dairy", "555-0142"): [
+    ("Metro Meat & Dairy", "555-0142", "Dana Whitfield", "orders@metro-meat.example"): [
         "Chicken thigh",
         "Lamb shoulder",
         "Paneer",
@@ -111,8 +111,8 @@ SUPPLIERS = {
         "Cream",
         "Yogurt",
     ],
-    ("Green Valley Produce", "555-0187"): ["Onion", "Tomatoes", "Spinach"],
-    ("Spice Bazaar Wholesale", None): [
+    ("Green Valley Produce", "555-0187", "Luis Ortega", None): ["Onion", "Tomatoes", "Spinach"],
+    ("Spice Bazaar Wholesale", None, None, "sales@spice-bazaar.example"): [
         "Tomato puree",
         "Ginger-garlic paste",
         "Garam masala",
@@ -177,13 +177,19 @@ MAINS += ["Chana Masala"] * 2 + ["Saag Paneer"] * 2 + ["Chef's Special"]
 SIDES = ["Garlic Naan"] * 4 + ["Basmati Rice"] * 2 + ["Mango Lassi"]
 # channel: (orders per weekday, commission bps)
 CHANNELS = {"dine_in": (26, 0), "ubereats": (11, 3000), "doordash": (8, 2500)}
-# name: (hourly_rate_cents, local (start, end) per day)
+# name: (hourly_rate_cents, role on their shifts, local (start, end) per day)
 STAFF = {
-    "Ravi (head cook)": (2400, ("10:30", "21:30")),
-    "Meena (line cook)": (2000, ("16:00", "22:00")),
-    "Arjun (server)": (1600, ("11:00", "15:00")),
-    "Priya (server)": (1600, ("16:30", "22:00")),
-    "Sam (dish)": (1500, ("17:00", "22:00")),
+    "Ravi": (2400, "head cook", ("10:30", "21:30")),
+    "Meena": (2000, "line cook", ("16:00", "22:00")),
+    "Arjun": (1600, "server", ("11:00", "15:00")),
+    "Priya": (1600, "server", ("16:30", "22:00")),
+    "Sam": (1500, "dish", ("17:00", "22:00")),
+}
+# Where each ingredient lives; anything not listed is "other".
+STORAGE = {
+    "walk_in": ["Chicken thigh", "Lamb shoulder", "Paneer", "Butter", "Cream", "Yogurt", "Spinach"],
+    "dry": ["Onion", "Tomatoes", "Chickpeas", "Flour", "Basmati rice", "Garam masala"],
+    "bar": ["Mango pulp"],
 }
 
 
@@ -274,8 +280,12 @@ async def seed(password: str, reset: bool = False) -> None:
             return resp.json()
 
         supplier_of: dict[str, str] = {}
-        for (supplier, phone), names in SUPPLIERS.items():
-            row = await call("POST", "/v1/suppliers", {"name": supplier, "phone": phone})
+        for (supplier, phone, contact, email), names in SUPPLIERS.items():
+            row = await call(
+                "POST",
+                "/v1/suppliers",
+                {"name": supplier, "phone": phone, "contact_name": contact, "email": email},
+            )
             supplier_of |= dict.fromkeys(names, row["id"])
         ids: dict[str, str] = {}
         for name, (unit, qty, cents) in INGREDIENTS.items():
@@ -286,6 +296,7 @@ async def seed(password: str, reset: bool = False) -> None:
                 "par_level": par,
                 "reorder_point": reorder,
                 "default_supplier_id": supplier_of[name],
+                "storage_area": next((a for a, names in STORAGE.items() if name in names), "other"),
             }
             ids[name] = (await call("POST", "/v1/ingredients", body))["id"]
             prices = f"/v1/ingredients/{ids[name]}/prices"
@@ -340,7 +351,7 @@ async def seed(password: str, reset: bool = False) -> None:
                 "items": [{"label": label} for label in CLOSING_ITEMS],
             },
         )
-        for name, (rate, (start, end)) in STAFF.items():
+        for name, (rate, role, (start, end)) in STAFF.items():
             staff = await call("POST", "/v1/staff", {"name": name, "hourly_rate_cents": rate})
             # Past four weeks plus the week ahead, so the schedule page has a full grid.
             for d in range(-7, DAYS):
@@ -352,6 +363,7 @@ async def seed(password: str, reset: bool = False) -> None:
                         "staff_id": staff["id"],
                         "starts_at": _at(day, start, tz),
                         "ends_at": _at(day, end, tz),
+                        "role": role,
                     },
                 )
 

@@ -161,3 +161,24 @@ async def test_invalid_shifts_are_rejected(
     await client.patch(f"/v1/staff/{raj}", json={"active": False}, headers={**h, "If-Match": '"1"'})
     inactive = await shift(client, h, raj, "2026-10-21T09:00Z", "2026-10-21T17:00Z")
     assert inactive.status_code == 422
+
+
+async def test_shift_role_is_kept_unless_sent(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]]
+) -> None:
+    _, h = tenant
+    priya = (await staff(client, h, "Priya"))["id"]
+    body = {"staff_id": priya, "starts_at": "2026-10-20T16:00Z", "ends_at": "2026-10-20T22:00Z"}
+    made = (await client.post("/v1/shifts", json={**body, "role": " server "}, headers=h)).json()
+    assert made["role"] == "server"
+
+    url = f"/v1/shifts/{made['id']}"
+    times = {"starts_at": "2026-10-20T17:00Z", "ends_at": "2026-10-20T22:00Z"}
+    moved = await client.patch(url, json=times, headers={**h, "If-Match": '"1"'})
+    assert moved.json()["role"] == "server"  # a move that doesn't mention role keeps it
+    cleared = await client.patch(
+        url, json={**times, "role": None}, headers={**h, "If-Match": '"2"'}
+    )
+    assert cleared.json()["role"] is None
+    blank = await client.patch(url, json={**times, "role": " "}, headers={**h, "If-Match": '"3"'})
+    assert blank.status_code == 422

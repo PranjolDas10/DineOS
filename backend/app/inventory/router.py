@@ -2,6 +2,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
+from sqlalchemy import func
 
 from app import crud, jobs, storage
 from app.api import Limit, Page, etag, if_match
@@ -30,6 +31,13 @@ router = APIRouter(prefix="/v1", tags=["inventory"])
 IfMatch = Annotated[int, Depends(if_match)]
 
 
+def _archive(values: dict[str, Any]) -> dict[str, Any]:
+    """The API says archived true/false; the table stores when."""
+    if "archived" in values:
+        values["archived_at"] = func.now() if values.pop("archived") else None
+    return values
+
+
 @router.post("/suppliers", status_code=201, response_model=SupplierOut, dependencies=[Managers])
 async def create_supplier(body: SupplierCreate, session: TenantSession, response: Response) -> Any:
     row = await crud.create(session, Supplier, body.model_dump(exclude_none=True))
@@ -39,9 +47,13 @@ async def create_supplier(body: SupplierCreate, session: TenantSession, response
 
 @router.get("/suppliers", response_model=Page[SupplierOut])
 async def list_suppliers(
-    session: TenantSession, cursor: UUID | None = None, limit: Limit = 50
+    session: TenantSession,
+    cursor: UUID | None = None,
+    limit: Limit = 50,
+    include_archived: bool = False,
 ) -> Any:
-    return await crud.page(session, Supplier, cursor, limit)
+    where = [] if include_archived else [Supplier.archived_at.is_(None)]
+    return await crud.page(session, Supplier, cursor, limit, *where)
 
 
 @router.get("/suppliers/{supplier_id}", response_model=SupplierOut)
@@ -59,7 +71,7 @@ async def update_supplier(
     session: TenantSession,
     response: Response,
 ) -> Any:
-    values = body.model_dump(exclude_unset=True)
+    values = _archive(body.model_dump(exclude_unset=True))
     row = await crud.update_versioned(session, Supplier, supplier_id, version, values)
     response.headers["ETag"] = etag(row.version)
     return row
@@ -76,9 +88,13 @@ async def create_ingredient(
 
 @router.get("/ingredients", response_model=Page[IngredientOut])
 async def list_ingredients(
-    session: TenantSession, cursor: UUID | None = None, limit: Limit = 50
+    session: TenantSession,
+    cursor: UUID | None = None,
+    limit: Limit = 50,
+    include_archived: bool = False,
 ) -> Any:
-    return await crud.page(session, Ingredient, cursor, limit)
+    where = [] if include_archived else [Ingredient.archived_at.is_(None)]
+    return await crud.page(session, Ingredient, cursor, limit, *where)
 
 
 @router.get("/ingredients/{ingredient_id}", response_model=IngredientOut)
@@ -96,7 +112,7 @@ async def update_ingredient(
     session: TenantSession,
     response: Response,
 ) -> Any:
-    values = body.model_dump(exclude_unset=True)
+    values = _archive(body.model_dump(exclude_unset=True))
     row = await crud.update_versioned(session, Ingredient, ingredient_id, version, values)
     if "reorder_point" in values:  # a new reorder point can cross the stock either way
         await jobs.enqueue(session, "check_stock", {"ingredient_ids": [str(ingredient_id)]})

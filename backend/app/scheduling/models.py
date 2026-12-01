@@ -20,6 +20,7 @@ class Shift(Versioned):
     during: Mapped[Range[datetime]] = mapped_column(TSTZRANGE)
     hourly_rate_cents: Mapped[int]  # snapshot of the staff rate when the shift was created
     note: Mapped[str | None]
+    role: Mapped[str | None]  # what they work this shift (server, cook, dish), free text
 
     # The API speaks start/end; the database stores one range so it can index "overlaps".
     @property

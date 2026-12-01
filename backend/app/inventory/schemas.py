@@ -19,17 +19,40 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 # A stock quantity in the ingredient's base unit (g, ml or each).
 Qty = Annotated[Decimal, Field(ge=0, description="In the ingredient's base unit")]
 Phone = Annotated[str, StringConstraints(strip_whitespace=True, max_length=50)]
+ContactName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Email = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=200, pattern=r"^[^@\s]+@[^@\s]+$")
+]
+# Where it lives in the kitchen; Android Count groups by it. 'other' = not sorted yet.
+StorageArea = Literal["walk_in", "freezer", "dry", "bar", "other"]
+
+
+def _not_null(model: BaseModel, *names: str) -> None:
+    """Fields that are NOT NULL in the table: leaving one out is fine, sending null is not."""
+    for name in names:
+        if name in model.model_fields_set and getattr(model, name) is None:
+            raise ValueError(f"{name} can't be null")
 
 
 class SupplierCreate(BaseModel):
     id: UUID | None = None
     name: Name
     phone: Phone | None = None
+    contact_name: ContactName | None = None
+    email: Email | None = None
 
 
 class SupplierUpdate(BaseModel):
     name: Name | None = None
     phone: Phone | None = None
+    contact_name: ContactName | None = None
+    email: Email | None = None
+    archived: bool | None = None  # true = archive, false = restore; omitted = unchanged
+
+    @model_validator(mode="after")
+    def archived_not_null(self) -> Self:
+        _not_null(self, "archived")
+        return self
 
 
 class SupplierOut(BaseModel):
@@ -37,6 +60,9 @@ class SupplierOut(BaseModel):
     id: UUID
     name: str
     phone: str | None
+    contact_name: str | None
+    email: str | None
+    archived_at: datetime | None
     version: int
     created_at: datetime
     updated_at: datetime
@@ -49,6 +75,7 @@ class IngredientCreate(BaseModel):
     default_supplier_id: UUID | None = None
     par_level: Qty | None = None
     reorder_point: Qty | None = None
+    storage_area: StorageArea = "other"
 
 
 class IngredientUpdate(BaseModel):
@@ -57,6 +84,13 @@ class IngredientUpdate(BaseModel):
     default_supplier_id: UUID | None = None
     par_level: Qty | None = None
     reorder_point: Qty | None = None
+    storage_area: StorageArea | None = None  # omit to leave it unchanged; null is refused
+    archived: bool | None = None  # true = archive, false = restore; omitted = unchanged
+
+    @model_validator(mode="after")
+    def not_null(self) -> Self:
+        _not_null(self, "storage_area", "archived")
+        return self
 
 
 class IngredientOut(BaseModel):
@@ -67,6 +101,8 @@ class IngredientOut(BaseModel):
     default_supplier_id: UUID | None
     par_level: Decimal | None
     reorder_point: Decimal | None
+    storage_area: StorageArea
+    archived_at: datetime | None
     version: int
     created_at: datetime
     updated_at: datetime
@@ -98,6 +134,7 @@ class StockLevelOut(BaseModel):
     ingredient_id: UUID
     name: str
     base_unit: BaseUnit
+    storage_area: StorageArea
     on_hand: Annotated[Decimal | None, Field(description="null = never counted or moved")]
     par_level: Decimal | None
     reorder_point: Decimal | None
