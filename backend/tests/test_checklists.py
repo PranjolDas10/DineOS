@@ -310,10 +310,11 @@ async def test_items_show_who_ticked_them_and_when(
     items = resp.json()["items"]
     assert items[0]["checked_by"].startswith("priya.")
     assert items[0]["checked_at"].startswith("2026-10-21T03:00")
-    # Someone whose account row is gone (here: a token with no user) shows as unknown, not an error.
-    await client.post(url, json={"checks": [op(walk_in, "2026-10-21T03:01Z")]}, headers=h)
+    # Someone who has since left the restaurant shows as unknown, not an error.
+    await client.post(url, json={"checks": [op(walk_in, "2026-10-21T03:01Z")]}, headers=staff)
+    assert (await client.delete(f"/v1/auth/members/{user_id}", headers=h)).status_code == 204
     [seen] = (await today(client, h))["runs"]
-    assert [i["checked_by"] is None for i in seen["items"]] == [False, True, True]
+    assert [i["checked_by"] is None for i in seen["items"]] == [True, True, True]
     assert seen["items"][1]["checked_at"] is not None  # checked, by nobody we can name
     assert seen["items"][2]["checked_at"] is None  # not checked: no stale who or when
     # Unchecking clears them.

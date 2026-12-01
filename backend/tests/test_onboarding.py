@@ -16,7 +16,7 @@ from app.auth import service
 from app.config import MigrationSettings
 from app.db import SessionLocal, set_tenant
 from app.main import app
-from tests.conftest import MakeTenant, add_user, auth_headers
+from tests.conftest import MakeTenant, add_user, auth_headers, member_headers
 
 pytestmark = pytest.mark.anyio
 PASSWORD = "correct horse battery staple"
@@ -286,10 +286,10 @@ async def test_invite_rules(client: AsyncClient, created_tenants: list[UUID]) ->
     owner_email = email()
     owner = await signup(client, created_tenants, owner_email)
     tid = UUID(claims(owner)["tid"])
-    manager = auth_headers(tid, "manager")
+    manager = await member_headers(tid, "manager")
     assert (await invite(client, manager, email(), "owner")).status_code == 403
     assert (await invite(client, manager, email(), "staff")).status_code == 201
-    assert (await invite(client, auth_headers(tid, "staff"), email())).status_code == 403
+    assert (await invite(client, await member_headers(tid, "staff"), email())).status_code == 403
     assert (await invite(client, bearer(owner), owner_email)).status_code == 409
 
 
@@ -305,7 +305,7 @@ async def test_owner_manages_roles_and_removal_ends_sessions(
     staff_id = claims(staff)["sub"]
 
     url = f"/v1/auth/members/{staff_id}"
-    manager = auth_headers(UUID(claims(owner)["tid"]), "manager")
+    manager = await member_headers(UUID(claims(owner)["tid"]), "manager")
     assert (await client.patch(url, json={"role": "manager"}, headers=manager)).status_code == 403
     assert (
         await client.patch(url, json={"role": "manager"}, headers=bearer(owner))

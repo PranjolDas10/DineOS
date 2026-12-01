@@ -109,7 +109,8 @@ async def test_suggested_orders_group_by_supplier(
 async def test_out_item_orders_full_par_and_tenants_stay_apart(
     client: AsyncClient, make_tenant: MakeTenant
 ) -> None:
-    mine, theirs = auth_headers(await make_tenant()), auth_headers(await make_tenant())
+    tenant = await make_tenant()
+    mine, theirs = auth_headers(tenant), auth_headers(await make_tenant())
     body = {"name": "Rice", "base_unit": "g", "par_level": 3000, "reorder_point": 1000}
     ing = (await client.post("/v1/ingredients", json=body, headers=mine)).json()["id"]
     count = {
@@ -128,5 +129,5 @@ async def test_out_item_orders_full_par_and_tenants_stay_apart(
     other = await client.get("/v1/stock/suggested-orders", headers=theirs)
     assert other.status_code == 200 and other.json() == []  # RLS: never sees my ingredients
 
-    staff = auth_headers(uuid.UUID(int=0), "staff")  # money and ordering are for managers
+    staff = auth_headers(tenant, "staff")  # money and ordering are for managers
     assert (await client.get("/v1/stock/suggested-orders", headers=staff)).status_code == 403

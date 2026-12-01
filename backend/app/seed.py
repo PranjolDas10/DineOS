@@ -294,6 +294,10 @@ async def seed(password: str, reset: bool = False) -> None:
     # A second, newly opened location: the restaurant switcher has somewhere to go.
     second = await create_owner("Spice Route Downtown (demo)", EMAIL, password, TZ)
     async with owner.begin() as conn:
+        # The API checks the caller is still a member, so the seed acts as the real owner.
+        owner_id = await conn.scalar(
+            text("SELECT id FROM users WHERE lower(email) = lower(:e)"), {"e": EMAIL}
+        )
         # A staff login for the role-aware views: checklists, stock, waste, scanning; no money.
         staff_id = await conn.scalar(
             text("INSERT INTO users (email, password_hash) VALUES (:e, :h) RETURNING id"),
@@ -308,7 +312,7 @@ async def seed(password: str, reset: bool = False) -> None:
         await set_tenant(session, second)
         await checklists.create_default_template(session)
 
-    headers = {"Authorization": f"Bearer {issue_access(uuid.uuid4(), tenant, 'owner')}"}
+    headers = {"Authorization": f"Bearer {issue_access(owner_id, tenant, 'owner')}"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://seed", headers=headers
     ) as api:

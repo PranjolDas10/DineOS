@@ -4,8 +4,10 @@ name: dineos
 # Settings shared by every container that runs the backend image.
 x-backend-env: &backend-env
   DATABASE_URL: postgresql+asyncpg://dineos_app:dineos_app@postgres:5432/dineos
-  # Dev-only default; any real deployment sets its own.
-  JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-jwt-secret-change-me-0123456789}
+  # No default: a value in this file would be public. Local dev copies infra/.env.example to
+  # infra/.env (DEV_MODE=1 lets the API accept its dev value); production generates its own.
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in infra/.env (see infra/.env.example)}
+  DEV_MODE: ${DEV_MODE:-0}
   S3_ENDPOINT_URL: http://seaweedfs:8333
   S3_PUBLIC_ENDPOINT_URL: http://localhost:8333
   # Origins whose browsers may PUT straight to storage (CSV upload). Production: the dashboard URL.

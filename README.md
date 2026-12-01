@@ -258,6 +258,9 @@ Real measurements only. Anything not yet measured on real data says so.
 Requires Docker. Everything runs in Compose. The only paid dependency is the Claude API, and it is optional.
 
 ```bash
+# 0. Local secrets (dev values, DEV_MODE=1). Compose refuses to start without infra/.env.
+cp infra/.env.example infra/.env
+
 # 1. Start the stack: Postgres, Redis, storage, migrations, API, worker, celery, web
 DEMO_LOGIN=1 docker compose -f infra/docker-compose.yml up --build -d
 
@@ -341,6 +344,13 @@ infra/       docker-compose.yml, Postgres role bootstrap
 ## Deploying
 
 The Compose file is the deployment unit: the same images run locally and on a single VM. A Terraform and hosted-demo kit is planned and not in this repository yet.
+
+Production secrets (never copy `infra/.env.example` to a server):
+
+| Variable | Why it must be set |
+|---|---|
+| `JWT_SECRET` | Signs access tokens. Compose has no default, and the API refuses to start with any value containing "insecure" (the public dev values) unless `DEV_MODE=1`. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. |
+| `DEV_MODE` | Leave unset (0) in production. `1` only for local development and CI. |
 
 ## Status
 
