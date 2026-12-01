@@ -110,7 +110,7 @@ export function AutoAccept({ id, checked }: { id: string; checked: boolean }) {
   );
 }
 
-export function DisconnectButton({ id, name, warning }: { id: string; name: string; warning: string }) {
+export function DisconnectButton({ id, name, warning, onDone }: { id: string; name: string; warning: string; onDone?: () => void }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   return (
@@ -120,7 +120,13 @@ export function DisconnectButton({ id, name, warning }: { id: string; name: stri
         disabled={pending}
         className="btn-secondary min-h-9 text-sm"
         onClick={() => {
-          if (confirm(`Disconnect ${name}? ${warning}`)) start(async () => setError(await disconnect(id)));
+          if (confirm(`Disconnect ${name}? ${warning}`)) {
+            start(async () => {
+              const failed = await disconnect(id);
+              setError(failed);
+              if (!failed) onDone?.();
+            });
+          }
         }}
       >
         {pending ? "Disconnecting…" : "Disconnect"}
@@ -155,7 +161,8 @@ export function PickupSetup({ id, url }: { id: string | null; url: string }) {
     start(async () => {
       const result = await call();
       if (result?.error) setError(result.error);
-      else setFresh(result?.secret ?? null);
+      else if (result?.secret) setFresh(result.secret);
+      else setError("Already on. Use Rotate secret to get a new one.");
     });
   }
 
@@ -184,7 +191,12 @@ export function PickupSetup({ id, url }: { id: string | null; url: string }) {
             <RefreshCw aria-hidden className="size-4" />
             {pending ? "Rotating…" : "Rotate secret"}
           </button>
-          <DisconnectButton id={id} name="pickup orders" warning="Orders your system posts are refused until you turn it on again." />
+          <DisconnectButton
+            id={id}
+            name="pickup orders"
+            warning="Orders your system posts are refused until you turn it on again."
+            onDone={() => setFresh(null)}
+          />
         </div>
       )}
       {error && <Problem text={error} />}

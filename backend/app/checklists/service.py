@@ -238,7 +238,9 @@ async def record_checks(
         # When the phone finished, not when it synced: the latest of the items' latest checks
         # (device time). A phone offline past the due time would otherwise show Late.
         stamps = [i["checked_at"] for i in state["items"]]
-        run.completed_at = max(stamps) if stamps else run.completed_at or datetime.now(UTC)
+        now = datetime.now(UTC)
+        # Clamped: a phone whose clock runs ahead must not stamp a completion in the future.
+        run.completed_at = min(max(stamps), now) if stamps else run.completed_at or now
     else:
         run.completed_at = None  # an item was unchecked after completion
     state["completed_at"] = run.completed_at

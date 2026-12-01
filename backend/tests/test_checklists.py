@@ -339,3 +339,15 @@ async def test_staff_see_checklists_but_only_managers_edit_templates(
         headers={**staff, "If-Match": '"1"'},
     )
     assert edit.status_code == 403
+
+
+async def test_a_phone_clock_ahead_cannot_complete_a_run_in_the_future(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]]
+) -> None:
+    _, h = tenant
+    await make_template(client, h)
+    [run] = (await today(client, h))["runs"]
+    url = f"/v1/checklists/runs/{run['id']}/checks"
+    ahead = {"checks": [op(i["id"], "2099-01-01T00:00Z") for i in run["items"]]}
+    done = (await client.post(url, json=ahead, headers=h)).json()
+    assert datetime.fromisoformat(done["completed_at"]) <= datetime.now(UTC)
