@@ -6,6 +6,7 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 
 from app.auth.service import Claims, Managers, TenantSession
+from app.config import settings
 from app.integrations import service
 
 router = APIRouter(tags=["integrations"])
@@ -25,7 +26,8 @@ class IntegrationOut(BaseModel):
     provider: str
     external_store_id: str
     auto_accept: bool
-    # Pickup only: the HMAC key the restaurant's own system signs its webhooks with.
+    # Pickup only, and only in the response that made it (connect, rotate-secret): the HMAC
+    # key the restaurant's own system signs its webhooks with. Never listed.
     secret: str | None
     created_at: datetime
 
@@ -34,13 +36,27 @@ class PickupResult(BaseModel):
     result: Literal["new", "updated", "duplicate", "stale"]
 
 
+class IntegrationPatch(BaseModel):
+    auto_accept: bool
+
+
 class IntegrationList(BaseModel):
     items: list[IntegrationOut]
+    # Where the platforms and the restaurant's own system post webhooks (no trailing slash).
+    webhook_base_url: str
+    # Server-side switches (env): without them the webhook answers 503 whatever is connected.
+    uber_eats_configured: bool
+    doordash_configured: bool
 
 
 @router.get("/v1/integrations", response_model=IntegrationList, dependencies=[Managers])
 async def list_integrations(session: TenantSession) -> Any:
-    return {"items": await service.list_integrations(session)}
+    return {
+        "items": await service.list_integrations(session),
+        "webhook_base_url": settings.public_api_url.rstrip("/"),
+        "uber_eats_configured": bool(settings.uber_eats_client_secret),
+        "doordash_configured": bool(settings.doordash_webhook_secret),
+    }
 
 
 @router.post(
@@ -50,6 +66,25 @@ async def connect_integration(body: IntegrationIn, claims: Claims, session: Tena
     return await service.connect(
         session, UUID(claims["tid"]), body.provider, body.external_store_id, body.auto_accept
     )
+
+
+@router.patch(
+    "/v1/integrations/{integration_id}", response_model=IntegrationOut, dependencies=[Managers]
+)
+async def update_integration(
+    integration_id: UUID, body: IntegrationPatch, session: TenantSession
+) -> Any:
+    return await service.update_auto_accept(session, integration_id, body.auto_accept)
+
+
+@router.post(
+    "/v1/integrations/{integration_id}/rotate-secret",
+    response_model=IntegrationOut,
+    dependencies=[Managers],
+)
+async def rotate_integration_secret(integration_id: UUID, session: TenantSession) -> Any:
+    """New pickup signing secret, returned this once. The old one stops working at once."""
+    return await service.rotate_secret(session, integration_id)
 
 
 @router.delete("/v1/integrations/{integration_id}", status_code=204, dependencies=[Managers])

@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     # DoorDash Marketplace: the Authorization header value entered for our webhook in the
     # DoorDash portal. Unset = DoorDash off (webhooks answer 503).
     doordash_webhook_secret: str | None = None
+    # This API's public address, shown to the owner as the webhook URL to register.
+    public_api_url: str = "http://localhost:8000"
     # The web dashboard's public address, for links the API hands out (invite links).
     web_url: str = "http://localhost:3000"
     # Firebase service-account key (JSON, raw or base64) for FCM push. Unset = push off.

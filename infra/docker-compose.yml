@@ -74,6 +74,8 @@ services:
       <<: *backend-env
       # The web dashboard's public address, for invite links.
       WEB_URL: ${WEB_URL:-http://localhost:3000}
+      # This API's public address, shown as the webhook URL to register with delivery platforms.
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
       # Uber Eats app. Empty = integration off; the API needs the secret to verify webhooks.
       UBER_EATS_CLIENT_ID: ${UBER_EATS_CLIENT_ID:-}
       UBER_EATS_CLIENT_SECRET: ${UBER_EATS_CLIENT_SECRET:-}

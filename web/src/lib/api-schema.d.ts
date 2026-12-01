@@ -1232,6 +1232,27 @@ export interface paths {
         delete: operations["disconnect_integration"];
         options?: never;
         head?: never;
+        /** Update Integration */
+        patch: operations["update_integration"];
+        trace?: never;
+    };
+    "/v1/integrations/{integration_id}/rotate-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate Integration Secret
+         * @description New pickup signing secret, returned this once. The old one stops working at once.
+         */
+        post: operations["rotate_integration_secret"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -1765,6 +1786,12 @@ export interface components {
         IntegrationList: {
             /** Items */
             items: components["schemas"]["IntegrationOut"][];
+            /** Webhook Base Url */
+            webhook_base_url: string;
+            /** Uber Eats Configured */
+            uber_eats_configured: boolean;
+            /** Doordash Configured */
+            doordash_configured: boolean;
         };
         /** IntegrationOut */
         IntegrationOut: {
@@ -1786,6 +1813,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** IntegrationPatch */
+        IntegrationPatch: {
+            /** Auto Accept */
+            auto_accept: boolean;
         };
         /** InviteCreated */
         InviteCreated: {
@@ -5871,6 +5903,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_integration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                integration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rotate_integration_secret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                integration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationOut"];
+                };
             };
             /** @description Validation Error */
             422: {
