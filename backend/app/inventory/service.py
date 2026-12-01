@@ -1,5 +1,6 @@
 """Public interface of the inventory module. Other modules import only this file."""
 
+import math
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -14,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import jobs, money, storage
 from app.alerts import service as alerts
 from app.api import Problem
-from app.inventory.models import Ingredient, IngredientPrice, StockMovement
+from app.inventory.models import Ingredient, IngredientPrice, StockMovement, Supplier
 
 
 async def latest_unit_costs(
@@ -139,6 +140,81 @@ async def stock_levels(
         }
         for r in rows
     ]
+
+
+def order_line(
+    on_hand: Decimal, par: Decimal, pack_qty: Decimal | None
+) -> tuple[Decimal, int | None, Decimal] | None:
+    """What to order to bring stock back up to par: (needed, packs, order_qty), or None when
+    at or above par. Suppliers sell whole packs, so a known pack size rounds up to the next
+    pack; without one the order is the exact shortfall. Stock below zero (sales recorded past
+    the last count) still only needs a full par."""
+    needed = par - max(on_hand, Decimal(0))
+    if needed <= 0:
+        return None
+    if pack_qty is None:
+        return needed, None, needed
+    packs = math.ceil(needed / pack_qty)
+    return needed, packs, packs * pack_qty
+
+
+# Pack size and price per ingredient. With a default supplier only its own prices (or prices
+# with no supplier) count: another supplier's pack would misprice the order. With no default
+# supplier the latest price from anyone counts, and that price's supplier is the one to order from.
+_PACKS = """
+SELECT i.id, coalesce(i.default_supplier_id, p.supplier_id) AS supplier_id,
+    p.pack_qty, p.pack_price_cents
+FROM ingredients i
+LEFT JOIN LATERAL (
+    SELECT supplier_id, pack_qty, pack_price_cents FROM ingredient_prices
+    WHERE ingredient_id = i.id
+        AND coalesce(supplier_id = i.default_supplier_id, true)
+    ORDER BY coalesce(supplier_id = i.default_supplier_id, false) DESC, observed_at DESC, id DESC
+    LIMIT 1
+) p ON true
+WHERE i.par_level IS NOT NULL
+"""
+_ORDER_FIELDS = ("ingredient_id", "name", "base_unit", "status", "on_hand", "par_level")
+
+
+async def suggested_orders(session: AsyncSession) -> list[dict[str, Any]]:
+    """One suggested order per supplier: every low or out ingredient (below its reorder point,
+    or empty) topped back up to par in whole packs. Untracked ingredients (never counted) are
+    left out: with on hand unknown, any amount would be a guess. Suppliers by name; ingredients
+    with no supplier last."""
+    packs = {r.id: r for r in await session.execute(text(_PACKS))}
+    suppliers = {s.id: s for s in await session.scalars(select(Supplier))}
+    orders: dict[UUID | None, list[dict[str, Any]]] = {}
+    for level in await stock_levels(session, list(packs)):
+        p = packs[level["ingredient_id"]]
+        if level["status"] not in ("low", "out") or level["par_level"] is None:
+            continue
+        line = order_line(level["on_hand"], level["par_level"], p.pack_qty)
+        if line is None:
+            continue
+        needed, n_packs, order_qty = line
+        orders.setdefault(p.supplier_id, []).append(
+            {
+                **{k: level[k] for k in _ORDER_FIELDS},
+                "needed": needed,
+                "pack_qty": p.pack_qty,
+                "pack_price_cents": p.pack_price_cents,
+                "packs": n_packs,
+                "order_qty": order_qty,
+                "cost_cents": None if n_packs is None else n_packs * p.pack_price_cents,
+            }
+        )
+    result = [
+        {
+            "supplier_id": supplier_id,
+            "supplier_name": suppliers[supplier_id].name if supplier_id else None,
+            "phone": suppliers[supplier_id].phone if supplier_id else None,
+            "lines": lines,
+            "cost_cents": sum(line["cost_cents"] or 0 for line in lines),
+        }
+        for supplier_id, lines in orders.items()
+    ]
+    return sorted(result, key=lambda o: (o["supplier_name"] is None, o["supplier_name"] or ""))
 
 
 async def _insert_movements(

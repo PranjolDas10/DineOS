@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { parseDollars, quantity } from "../src/lib/format";
+import { orderText } from "../src/lib/purchase-order";
 import { suggestIngredient, toBase } from "../src/lib/units";
 
 // Pure functions behind the receipt review: no browser needed.
@@ -41,4 +42,18 @@ test("reads stock amounts in the unit a person says", () => {
   expect(quantity("-250", "g", true)).toBe("\u2212250 g");
   expect(quantity("250", "g", true)).toBe("+250 g");
   expect(quantity("0", "g", true)).toBe("0 g");
+});
+
+test("writes a purchase order as a message, without the items set to zero", () => {
+  const items = [
+    { name: "Tomatoes", base_unit: "g", pack_qty: "5000.000", count: 3, cents: 6000 },
+    { name: "Mango pulp", base_unit: "ml", pack_qty: null, count: 750, cents: null },
+    { name: "Onion", base_unit: "g", pack_qty: "22680", count: 0, cents: 0 },
+  ];
+  expect(orderText("Spice Route Kitchen", "Nov 30, 2026", "Green Valley Produce", items)).toBe(
+    "Hi Green Valley Produce, here is our order for Spice Route Kitchen (Nov 30, 2026):\n\n- Tomatoes: 3 × 5 kg\n- Mango pulp: 750 ml\n\nEstimated total: $60.00 plus unpriced items\n\nThank you!",
+  );
+  const loose = orderText("Spice Route Kitchen", "Nov 30, 2026", null, items.slice(1, 2));
+  expect(loose).toMatch(/^Hi, here is our order/);
+  expect(loose).not.toContain("Estimated total");
 });

@@ -7,10 +7,10 @@ async function expectAccessible(page: Page) {
 }
 
 test("pages pass axe in light and dark", async ({ page }) => {
-  test.setTimeout(90_000); // every page twice: past the default 30s as pages are added
+  test.setTimeout(120_000); // every page twice: past the default 30s as pages are added
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const path of ["/", "/menu", "/orders", "/alerts", "/receipts", "/schedule", "/stock"]) {
+    for (const path of ["/", "/menu", "/orders", "/alerts", "/receipts", "/schedule", "/stock", "/purchase-orders"]) {
       await page.goto(path);
       await expectAccessible(page);
     }
@@ -157,6 +157,29 @@ test("stock shows what is short, an ingredient's history and the waste log", asy
   await page.goto("/");
   await page.getByRole("link", { name: /of food was thrown away/ }).click();
   await expect(page).toHaveURL(/\/stock#waste$/);
+});
+
+test("purchase orders suggest what is low, take edits and drop lines, and write the message", async ({ page }) => {
+  await page.goto("/purchase-orders");
+  // The demo seed leaves Tomatoes and Paneer low and Mango pulp out; each supplier has its own sheet.
+  const produce = page.getByRole("region", { name: "Green Valley Produce" });
+  await expect(produce.getByRole("row", { name: /Tomatoes/ })).toBeVisible();
+  await expect(produce.getByRole("row", { name: /Onion/ })).toHaveCount(0); // at par: not on the order
+  await expectAccessible(page);
+
+  await produce.getByRole("spinbutton", { name: "Tomatoes" }).fill("2");
+  const message = produce.getByLabel("Order message for Green Valley Produce");
+  await expect(message).toContainText("Hi Green Valley Produce, here is our order for");
+  await expect(message).toContainText("- Tomatoes: 2 ×");
+  await expect(message).toContainText("Estimated total: $");
+  await expect(produce.getByRole("button", { name: "Copy as text" })).toBeEnabled();
+
+  await produce.getByRole("button", { name: "Drop Tomatoes from this order" }).click();
+  await expect(produce.getByRole("row", { name: /Tomatoes/ })).toHaveCount(0);
+  await expect(message).toHaveText("Nothing to order.");
+  await expect(produce.getByRole("button", { name: "Copy as text" })).toBeDisabled();
+  await produce.getByRole("button", { name: "Back to suggested" }).click();
+  await expect(produce.getByRole("row", { name: /Tomatoes/ })).toBeVisible();
 });
 
 // Last: it empties the inbox the earlier tests (and the axe pass) expect to have content.

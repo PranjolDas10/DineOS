@@ -341,6 +341,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/stock/suggested-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Suggested Orders
+         * @description What to order from each supplier to bring stock back to par, in whole packs. Nothing
+         *     is saved: the manager edits the quantities and sends the order as text.
+         */
+        get: operations["suggested_orders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/stock/movements": {
         parameters: {
             query?: never;
@@ -2222,6 +2243,49 @@ export interface components {
             /** Line Total Cents */
             line_total_cents: number;
         };
+        /**
+         * OrderLineOut
+         * @description One ingredient to reorder. Quantities are in the base unit. With a known pack size
+         *     (from the latest price), `packs` whole packs of `pack_qty` make `order_qty`; without one,
+         *     packs is null and order_qty is the exact shortfall.
+         */
+        OrderLineOut: {
+            /**
+             * Ingredient Id
+             * Format: uuid
+             */
+            ingredient_id: string;
+            /** Name */
+            name: string;
+            base_unit: components["schemas"]["BaseUnit"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "low" | "out" | "untracked";
+            /** On Hand */
+            on_hand: string;
+            /** Par Level */
+            par_level: string;
+            /**
+             * Needed
+             * @description par_level minus on hand (on hand floored at 0)
+             */
+            needed: string;
+            /** Pack Qty */
+            pack_qty: string | null;
+            /** Pack Price Cents */
+            pack_price_cents: number | null;
+            /** Packs */
+            packs: number | null;
+            /** Order Qty */
+            order_qty: string;
+            /**
+             * Cost Cents
+             * @description packs x pack_price_cents
+             */
+            cost_cents: number | null;
+        };
         /** OrderList */
         OrderList: {
             /** Items */
@@ -2836,6 +2900,25 @@ export interface components {
             name: string;
             /** Phone */
             phone?: string | null;
+        };
+        /** SupplierOrderOut */
+        SupplierOrderOut: {
+            /**
+             * Supplier Id
+             * @description null = ingredients with no supplier
+             */
+            supplier_id: string | null;
+            /** Supplier Name */
+            supplier_name: string | null;
+            /** Phone */
+            phone: string | null;
+            /** Lines */
+            lines: components["schemas"]["OrderLineOut"][];
+            /**
+             * Cost Cents
+             * @description Sum of the lines with a known pack price
+             */
+            cost_cents: number;
         };
         /** SupplierOut */
         SupplierOut: {
@@ -3866,6 +3949,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StockLevelOut"][];
+                };
+            };
+        };
+    };
+    suggested_orders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierOrderOut"][];
                 };
             };
         };

@@ -19,6 +19,7 @@ from app.inventory.schemas import (
     PriceOut,
     StockLevelOut,
     SupplierCreate,
+    SupplierOrderOut,
     SupplierOut,
     SupplierUpdate,
     WasteOut,
@@ -131,6 +132,15 @@ async def list_stock(session: TenantSession) -> Any:
     """On hand for every ingredient, by name, with status ok / low / out / untracked."""
     # ponytail: unpaginated; a kitchen stocks ~100 ingredients. Page it if that stops being true.
     return await service.stock_levels(session)
+
+
+@router.get(
+    "/stock/suggested-orders", response_model=list[SupplierOrderOut], dependencies=[Managers]
+)
+async def suggested_orders(session: TenantSession) -> Any:
+    """What to order from each supplier to bring stock back to par, in whole packs. Nothing
+    is saved: the manager edits the quantities and sends the order as text."""
+    return await service.suggested_orders(session)
 
 
 @router.post("/stock/movements", response_model=list[MovementOut])
