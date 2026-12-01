@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { api } from "@/lib/api";
 
-type Times = { starts_at: string; ends_at: string; note: string | null };
+type Times = { starts_at: string; ends_at: string; note: string | null; role: string | null };
 
 /** Turns an API problem into a sentence for the dialog; null means it worked. */
 function problem(status: number, error: unknown): string | null {

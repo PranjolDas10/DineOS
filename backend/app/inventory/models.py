@@ -12,6 +12,9 @@ class Supplier(Versioned):
     __tablename__ = "suppliers"
     name: Mapped[str]
     phone: Mapped[str | None]
+    contact_name: Mapped[str | None]
+    email: Mapped[str | None]
+    archived_at: Mapped[datetime | None]
 
 
 class Ingredient(Versioned):
@@ -21,6 +24,8 @@ class Ingredient(Versioned):
     default_supplier_id: Mapped[UUID | None]
     par_level: Mapped[Decimal | None]
     reorder_point: Mapped[Decimal | None]
+    storage_area: Mapped[str]
+    archived_at: Mapped[datetime | None]
 
 
 class IngredientPrice(Entity):

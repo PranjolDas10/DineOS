@@ -1726,6 +1726,12 @@ export interface components {
             par_level?: (number | string) | null;
             /** Reorder Point */
             reorder_point?: (number | string) | null;
+            /**
+             * Storage Area
+             * @default other
+             * @enum {string}
+             */
+            storage_area: "walk_in" | "freezer" | "dry" | "bar" | "other";
         };
         /** IngredientOut */
         IngredientOut: {
@@ -1743,6 +1749,13 @@ export interface components {
             par_level: string | null;
             /** Reorder Point */
             reorder_point: string | null;
+            /**
+             * Storage Area
+             * @enum {string}
+             */
+            storage_area: "walk_in" | "freezer" | "dry" | "bar" | "other";
+            /** Archived At */
+            archived_at: string | null;
             /** Version */
             version: number;
             /**
@@ -1766,6 +1779,10 @@ export interface components {
             par_level?: (number | string) | null;
             /** Reorder Point */
             reorder_point?: (number | string) | null;
+            /** Storage Area */
+            storage_area?: ("walk_in" | "freezer" | "dry" | "bar" | "other") | null;
+            /** Archived */
+            archived?: boolean | null;
         };
         /** IntegrationIn */
         IntegrationIn: {
@@ -2793,6 +2810,8 @@ export interface components {
             staff_id: string;
             /** Note */
             note?: string | null;
+            /** Role */
+            role?: string | null;
         };
         /** ShiftList */
         ShiftList: {
@@ -2825,13 +2844,16 @@ export interface components {
             hourly_rate_cents: number;
             /** Note */
             note: string | null;
+            /** Role */
+            role: string | null;
             /** Version */
             version: number;
         };
         /**
          * ShiftUpdate
          * @description Moving a shift. To give it to someone else, delete it and create a new one
-         *     (the new person's rate must be snapshotted).
+         *     (the new person's rate must be snapshotted). role is left alone unless it is sent
+         *     (null clears it); note is always replaced.
          */
         ShiftUpdate: {
             /**
@@ -2846,6 +2868,8 @@ export interface components {
             ends_at: string;
             /** Note */
             note?: string | null;
+            /** Role */
+            role?: string | null;
         };
         /** SignupIn */
         SignupIn: {
@@ -2918,6 +2942,11 @@ export interface components {
             name: string;
             base_unit: components["schemas"]["BaseUnit"];
             /**
+             * Storage Area
+             * @enum {string}
+             */
+            storage_area: "walk_in" | "freezer" | "dry" | "bar" | "other";
+            /**
              * On Hand
              * @description null = never counted or moved
              */
@@ -2942,6 +2971,10 @@ export interface components {
             name: string;
             /** Phone */
             phone?: string | null;
+            /** Contact Name */
+            contact_name?: string | null;
+            /** Email */
+            email?: string | null;
         };
         /** SupplierOrderOut */
         SupplierOrderOut: {
@@ -2973,6 +3006,12 @@ export interface components {
             name: string;
             /** Phone */
             phone: string | null;
+            /** Contact Name */
+            contact_name: string | null;
+            /** Email */
+            email: string | null;
+            /** Archived At */
+            archived_at: string | null;
             /** Version */
             version: number;
             /**
@@ -2992,6 +3031,12 @@ export interface components {
             name?: string | null;
             /** Phone */
             phone?: string | null;
+            /** Contact Name */
+            contact_name?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Archived */
+            archived?: boolean | null;
         };
         /** SwitchIn */
         SwitchIn: {
@@ -3645,6 +3690,7 @@ export interface operations {
             query?: {
                 cursor?: string | null;
                 limit?: number;
+                include_archived?: boolean;
             };
             header?: never;
             path?: never;
@@ -3778,6 +3824,7 @@ export interface operations {
             query?: {
                 cursor?: string | null;
                 limit?: number;
+                include_archived?: boolean;
             };
             header?: never;
             path?: never;

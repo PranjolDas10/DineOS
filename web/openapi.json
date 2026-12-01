@@ -637,6 +637,16 @@
               "default": 50,
               "title": "Limit"
             }
+          },
+          {
+            "name": "include_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Archived"
+            }
           }
         ],
         "responses": {
@@ -867,6 +877,16 @@
               "minimum": 1,
               "default": 50,
               "title": "Limit"
+            }
+          },
+          {
+            "name": "include_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Archived"
             }
           }
         ],
@@ -5785,6 +5805,18 @@
               }
             ],
             "title": "Reorder Point"
+          },
+          "storage_area": {
+            "type": "string",
+            "enum": [
+              "walk_in",
+              "freezer",
+              "dry",
+              "bar",
+              "other"
+            ],
+            "title": "Storage Area",
+            "default": "other"
           }
         },
         "type": "object",
@@ -5842,6 +5874,29 @@
             ],
             "title": "Reorder Point"
           },
+          "storage_area": {
+            "type": "string",
+            "enum": [
+              "walk_in",
+              "freezer",
+              "dry",
+              "bar",
+              "other"
+            ],
+            "title": "Storage Area"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -5865,6 +5920,8 @@
           "default_supplier_id",
           "par_level",
           "reorder_point",
+          "storage_area",
+          "archived_at",
           "version",
           "created_at",
           "updated_at"
@@ -5937,6 +5994,35 @@
               }
             ],
             "title": "Reorder Point"
+          },
+          "storage_area": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "walk_in",
+                  "freezer",
+                  "dry",
+                  "bar",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage Area"
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
           }
         },
         "type": "object",
@@ -8761,6 +8847,19 @@
               }
             ],
             "title": "Note"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           }
         },
         "type": "object",
@@ -8824,6 +8923,17 @@
             ],
             "title": "Note"
           },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -8837,6 +8947,7 @@
           "ends_at",
           "hourly_rate_cents",
           "note",
+          "role",
           "version"
         ],
         "title": "ShiftOut"
@@ -8864,6 +8975,19 @@
               }
             ],
             "title": "Note"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           }
         },
         "type": "object",
@@ -8872,7 +8996,7 @@
           "ends_at"
         ],
         "title": "ShiftUpdate",
-        "description": "Moving a shift. To give it to someone else, delete it and create a new one\n(the new person's rate must be snapshotted)."
+        "description": "Moving a shift. To give it to someone else, delete it and create a new one\n(the new person's rate must be snapshotted). role is left alone unless it is sent\n(null clears it); note is always replaced."
       },
       "SignupIn": {
         "properties": {
@@ -9050,6 +9174,17 @@
           "base_unit": {
             "$ref": "#/components/schemas/BaseUnit"
           },
+          "storage_area": {
+            "type": "string",
+            "enum": [
+              "walk_in",
+              "freezer",
+              "dry",
+              "bar",
+              "other"
+            ],
+            "title": "Storage Area"
+          },
           "on_hand": {
             "anyOf": [
               {
@@ -9112,6 +9247,7 @@
           "ingredient_id",
           "name",
           "base_unit",
+          "storage_area",
           "on_hand",
           "par_level",
           "reorder_point",
@@ -9151,6 +9287,32 @@
               }
             ],
             "title": "Phone"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^[^@\\s]+@[^@\\s]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
           }
         },
         "type": "object",
@@ -9241,6 +9403,40 @@
             ],
             "title": "Phone"
           },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -9261,6 +9457,9 @@
           "id",
           "name",
           "phone",
+          "contact_name",
+          "email",
+          "archived_at",
           "version",
           "created_at",
           "updated_at"
@@ -9293,6 +9492,43 @@
               }
             ],
             "title": "Phone"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^[^@\\s]+@[^@\\s]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
           }
         },
         "type": "object",

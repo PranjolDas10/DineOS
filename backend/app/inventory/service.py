@@ -86,7 +86,8 @@ async def record_price(
 # it that syncs late (an offline phone) is already inside it and is not added twice. The scan
 # per ingredient is bounded by its last count, through stock_movements_ingredient_idx.
 _LEVELS = """
-SELECT i.id, i.name, i.base_unit, i.par_level, i.reorder_point, c.occurred_at AS counted_at,
+SELECT i.id, i.name, i.base_unit, i.storage_area, i.par_level, i.reorder_point,
+    c.occurred_at AS counted_at,
     CASE WHEN c.occurred_at IS NULL AND NOT EXISTS (
         SELECT 1 FROM stock_movements m WHERE m.ingredient_id = i.id AND m.occurred_at <= :at
     ) THEN NULL
@@ -126,12 +127,15 @@ async def stock_levels(
     if ingredient_ids is not None:
         sql += " WHERE i.id = ANY(:ids)"
         params["ids"] = list(ingredient_ids)
+    else:  # the listing; asking for an id by name still answers for an archived ingredient
+        sql += " WHERE i.archived_at IS NULL"
     rows = await session.execute(text(sql + " ORDER BY i.name"), params)
     return [
         {
             "ingredient_id": r.id,
             "name": r.name,
             "base_unit": r.base_unit,
+            "storage_area": r.storage_area,
             "on_hand": r.on_hand,
             "par_level": r.par_level,
             "reorder_point": r.reorder_point,
@@ -172,7 +176,7 @@ LEFT JOIN LATERAL (
     ORDER BY coalesce(supplier_id = i.default_supplier_id, false) DESC, observed_at DESC, id DESC
     LIMIT 1
 ) p ON true
-WHERE i.par_level IS NOT NULL
+WHERE i.par_level IS NOT NULL AND i.archived_at IS NULL
 """
 _ORDER_FIELDS = ("ingredient_id", "name", "base_unit", "status", "on_hand", "par_level")
 
