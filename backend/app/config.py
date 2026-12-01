@@ -19,7 +19,9 @@ class Settings(BaseSettings):
     dev_mode: bool = False
     # HS256 signing key for access tokens. RFC 7518 3.2: at least 256 bits.
     jwt_secret: str = Field(min_length=32)
-    # S3 API (SeaweedFS locally). Credentials come from the standard AWS_* env vars, read by boto3.
+    # S3 API (SeaweedFS locally). boto3 reads the keys from the standard AWS_* env vars itself;
+    # the secret is read here only so the public-secret guard below can check it.
+    aws_secret_access_key: str | None = None
     # Prometheus scrape port, separate from the API so it is never exposed publicly.
     metrics_port: int = 9100
     # Cache and rate-limit buckets only: everything in it can be lost without harm.
@@ -61,10 +63,18 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _no_public_secrets(self) -> Self:
-        if not self.dev_mode and _PUBLIC_SECRET_MARKER in self.jwt_secret:
-            # Anyone who has read this repo could forge an owner token for any restaurant.
+        public = [
+            name
+            for name, value in (
+                ("JWT_SECRET", self.jwt_secret),
+                ("AWS_SECRET_ACCESS_KEY", self.aws_secret_access_key),
+            )
+            if value and _PUBLIC_SECRET_MARKER in value
+        ]
+        if public and not self.dev_mode:
+            # Anyone who has read this repo could forge tokens or read every tenant's files.
             raise ValueError(
-                "JWT_SECRET is a public development value. Generate one with"
+                f"{', '.join(public)}: public development value. Generate one with"
                 ' python -c "import secrets; print(secrets.token_urlsafe(48))"'
                 " (or set DEV_MODE=1 for local development only)."
             )

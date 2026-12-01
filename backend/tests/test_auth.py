@@ -148,4 +148,17 @@ def test_public_dev_secret_is_refused_outside_dev_mode() -> None:
     with pytest.raises(ValidationError, match="public development value"):
         Settings(database_url="postgresql+asyncpg://x", jwt_secret=public, dev_mode=False)
     assert Settings(database_url="postgresql+asyncpg://x", jwt_secret=public, dev_mode=True)
-    assert Settings(database_url="postgresql+asyncpg://x", jwt_secret="k" * 48, dev_mode=False)
+    secret = "k" * 48
+    with pytest.raises(ValidationError, match="AWS_SECRET_ACCESS_KEY"):
+        Settings(
+            database_url="postgresql+asyncpg://x",
+            jwt_secret=secret,
+            aws_secret_access_key="dev-only-insecure-s3-secret-change-me-0123456789",
+            dev_mode=False,
+        )
+    assert Settings(
+        database_url="postgresql+asyncpg://x",
+        jwt_secret=secret,
+        aws_secret_access_key=secret,
+        dev_mode=False,
+    )
