@@ -4393,6 +4393,62 @@
       }
     },
     "/v1/integrations/{integration_id}": {
+      "patch": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Update Integration",
+        "operationId": "update_integration",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "integration_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Integration Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "integrations"
@@ -4419,6 +4475,55 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/integrations/{integration_id}/rotate-secret": {
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Rotate Integration Secret",
+        "description": "New pickup signing secret, returned this once. The old one stops working at once.",
+        "operationId": "rotate_integration_secret",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "integration_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Integration Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationOut"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -5881,11 +5986,26 @@
             },
             "type": "array",
             "title": "Items"
+          },
+          "webhook_base_url": {
+            "type": "string",
+            "title": "Webhook Base Url"
+          },
+          "uber_eats_configured": {
+            "type": "boolean",
+            "title": "Uber Eats Configured"
+          },
+          "doordash_configured": {
+            "type": "boolean",
+            "title": "Doordash Configured"
           }
         },
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "webhook_base_url",
+          "uber_eats_configured",
+          "doordash_configured"
         ],
         "title": "IntegrationList"
       },
@@ -5935,6 +6055,19 @@
           "created_at"
         ],
         "title": "IntegrationOut"
+      },
+      "IntegrationPatch": {
+        "properties": {
+          "auto_accept": {
+            "type": "boolean",
+            "title": "Auto Accept"
+          }
+        },
+        "type": "object",
+        "required": [
+          "auto_accept"
+        ],
+        "title": "IntegrationPatch"
       },
       "InviteCreated": {
         "properties": {

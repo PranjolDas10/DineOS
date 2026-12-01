@@ -221,7 +221,7 @@ async def test_pickup_webhook_is_signed_versioned_and_tenant_scoped(
     again = await client.post(
         "/v1/integrations", json={"provider": "pickup"}, headers=auth_headers(tenant)
     )
-    assert again.json()["secret"] == secret  # idempotent: the same secret
+    assert again.json()["secret"] is None  # idempotent, and the secret is shown only once
 
     async def post(body: bytes, signature: str | None = None, to: str = url) -> Any:
         headers = {"X-DineOS-Signature": signature or sign(body, secret)}
@@ -249,6 +249,74 @@ async def test_pickup_webhook_is_signed_versioned_and_tenant_scoped(
         2 * 1799 + 120 + 200,
     )
     assert order["placed_at"].startswith("2026-11-29T23:05:00")  # stored in UTC
+
+
+async def test_pickup_secret_is_shown_once_and_rotating_replaces_it(
+    client: AsyncClient, make_tenant: MakeTenant
+) -> None:
+    tenant, other = await make_tenant(), await make_tenant()
+    owner = auth_headers(tenant)
+    connected = (
+        await client.post("/v1/integrations", json={"provider": "pickup"}, headers=owner)
+    ).json()
+    old = connected["secret"]
+    assert old  # returned when made
+    # ... and never again: not on a repeat connect, not in the list.
+    again = await client.post("/v1/integrations", json={"provider": "pickup"}, headers=owner)
+    assert again.json()["secret"] is None
+    listed = (await client.get("/v1/integrations", headers=owner)).json()
+    assert [i["secret"] for i in listed["items"]] == [None]
+    assert listed["webhook_base_url"] == settings.public_api_url.rstrip("/")
+
+    rotated = await client.post(f"/v1/integrations/{connected['id']}/rotate-secret", headers=owner)
+    new = rotated.json()["secret"]
+    assert rotated.status_code == 200 and new and new != old
+    assert (await client.get("/v1/integrations", headers=owner)).json()["items"][0][
+        "secret"
+    ] is None
+
+    url = f"/v1/webhooks/pickup/{tenant}"
+    body = pickup_order(1)
+    stale = await client.post(url, content=body, headers={"X-DineOS-Signature": sign(body, old)})
+    assert stale.status_code == 401  # the old secret stopped working
+    ok = await client.post(url, content=body, headers={"X-DineOS-Signature": sign(body, new)})
+    assert ok.json() == {"result": "new"}
+
+    # Another restaurant can't rotate it (RLS hides the row), and staff can't rotate at all.
+    path = f"/v1/integrations/{connected['id']}/rotate-secret"
+    assert (await client.post(path, headers=auth_headers(other))).status_code == 404
+    assert (await client.post(path, headers=auth_headers(tenant, "staff"))).status_code == 403
+    assert (
+        await client.get("/v1/integrations", headers=auth_headers(tenant, "staff"))
+    ).status_code == 403
+
+
+async def test_auto_accept_toggles_and_rotate_is_pickup_only(
+    client: AsyncClient, make_tenant: MakeTenant
+) -> None:
+    tenant, other = await make_tenant(), await make_tenant()
+    owner = auth_headers(tenant)
+    uber = (
+        await client.post(
+            "/v1/integrations",
+            json={"provider": "uber_eats", "external_store_id": f"store-{tenant}"},
+            headers=owner,
+        )
+    ).json()
+    assert uber["auto_accept"] is True and uber["secret"] is None
+    off = await client.patch(
+        f"/v1/integrations/{uber['id']}", json={"auto_accept": False}, headers=owner
+    )
+    assert off.status_code == 200 and off.json()["auto_accept"] is False
+    listed = (await client.get("/v1/integrations", headers=owner)).json()["items"]
+    assert listed[0]["auto_accept"] is False
+    path = f"/v1/integrations/{uber['id']}"
+    assert (
+        await client.patch(path, json={"auto_accept": True}, headers=auth_headers(other))
+    ).status_code == 404
+    assert (
+        await client.post(f"{path}/rotate-secret", headers=owner)
+    ).status_code == 404  # not pickup
 
 
 def doordash_order(order_id: str = "dd-1") -> bytes:

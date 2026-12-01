@@ -225,8 +225,9 @@ COLUMNS = "id, provider, external_store_id, auto_accept, secret, created_at"
 
 
 async def list_integrations(session: AsyncSession) -> list[dict[str, Any]]:
+    """The signing secret is never listed: it is shown once, when made (connect, rotate)."""
     rows = await session.execute(text(f"SELECT {COLUMNS} FROM integrations ORDER BY id"))
-    return [dict(r._mapping) for r in rows]
+    return [{**r._mapping, "secret": None} for r in rows]
 
 
 async def connect(
@@ -236,7 +237,8 @@ async def connect(
     external_store_id: str | None,
     auto_accept: bool,
 ) -> dict[str, Any]:
-    """Idempotent: connecting the same store again returns the existing connection.
+    """Idempotent: connecting the same store again returns the existing connection, without
+    its secret (shown when it was made; rotating gives a new one).
     Pickup has no platform store: it is keyed by the restaurant and gets a signing secret."""
     if provider not in PROVIDERS:
         raise Problem(422, f"Unknown provider; supported: {', '.join(PROVIDERS)}.")
@@ -255,18 +257,52 @@ async def connect(
             {"p": provider, "s": external_store_id, "a": auto_accept, "k": secret},
         )
     ).one_or_none()
+    if row is not None:
+        return dict(row._mapping)  # new: the only time (besides rotate) its secret is returned
+    row = (
+        await session.execute(
+            text(
+                f"SELECT {COLUMNS} FROM integrations WHERE provider = :p AND external_store_id = :s"
+            ),
+            {"p": provider, "s": external_store_id},
+        )
+    ).one_or_none()
+    if row is None:  # the store exists but RLS hides it: another restaurant owns it
+        raise Problem(409, "This store is already connected to another restaurant.")
+    return {**row._mapping, "secret": None}
+
+
+async def update_auto_accept(
+    session: AsyncSession, integration_id: UUID, auto_accept: bool
+) -> dict[str, Any]:
+    row = (
+        await session.execute(
+            text(
+                "UPDATE integrations SET auto_accept = :a, version = version + 1,"
+                " updated_at = now()"
+                f" WHERE id = :i RETURNING {COLUMNS}"
+            ),
+            {"a": auto_accept, "i": integration_id},
+        )
+    ).one_or_none()
     if row is None:
-        row = (
-            await session.execute(
-                text(
-                    f"SELECT {COLUMNS} FROM integrations"
-                    " WHERE provider = :p AND external_store_id = :s"
-                ),
-                {"p": provider, "s": external_store_id},
-            )
-        ).one_or_none()
-        if row is None:  # the store exists but RLS hides it: another restaurant owns it
-            raise Problem(409, "This store is already connected to another restaurant.")
+        raise Problem(404, "Integration not found.")
+    return {**row._mapping, "secret": None}
+
+
+async def rotate_secret(session: AsyncSession, integration_id: UUID) -> dict[str, Any]:
+    """New pickup signing secret; the old one stops working at once. Returned this once."""
+    row = (
+        await session.execute(
+            text(
+                "UPDATE integrations SET secret = :k, version = version + 1, updated_at = now()"
+                f" WHERE id = :i AND provider = :p RETURNING {COLUMNS}"
+            ),
+            {"k": secrets.token_urlsafe(32), "i": integration_id, "p": pickup.SOURCE},
+        )
+    ).one_or_none()
+    if row is None:
+        raise Problem(404, "Pickup integration not found.")
     return dict(row._mapping)
 
 
