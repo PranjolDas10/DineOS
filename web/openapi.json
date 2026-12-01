@@ -1178,6 +1178,37 @@
         ]
       }
     },
+    "/v1/stock/suggested-orders": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Suggested Orders",
+        "description": "What to order from each supplier to bring stock back to par, in whole packs. Nothing\nis saved: the manager edits the quantities and sends the order as text.",
+        "operationId": "suggested_orders",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SupplierOrderOut"
+                  },
+                  "type": "array",
+                  "title": "Response Suggested Orders"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/stock/movements": {
       "post": {
         "tags": [
@@ -7063,6 +7094,111 @@
         ],
         "title": "OrderItemOut"
       },
+      "OrderLineOut": {
+        "properties": {
+          "ingredient_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ingredient Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "base_unit": {
+            "$ref": "#/components/schemas/BaseUnit"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "low",
+              "out",
+              "untracked"
+            ],
+            "title": "Status"
+          },
+          "on_hand": {
+            "type": "string",
+            "title": "On Hand"
+          },
+          "par_level": {
+            "type": "string",
+            "title": "Par Level"
+          },
+          "needed": {
+            "type": "string",
+            "title": "Needed",
+            "description": "par_level minus on hand (on hand floored at 0)"
+          },
+          "pack_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pack Qty"
+          },
+          "pack_price_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pack Price Cents"
+          },
+          "packs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Packs"
+          },
+          "order_qty": {
+            "type": "string",
+            "title": "Order Qty"
+          },
+          "cost_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cents",
+            "description": "packs x pack_price_cents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ingredient_id",
+          "name",
+          "base_unit",
+          "status",
+          "on_hand",
+          "par_level",
+          "needed",
+          "pack_qty",
+          "pack_price_cents",
+          "packs",
+          "order_qty",
+          "cost_cents"
+        ],
+        "title": "OrderLineOut",
+        "description": "One ingredient to reorder. Quantities are in the base unit. With a known pack size\n(from the latest price), `packs` whole packs of `pack_qty` make `order_qty`; without one,\npacks is null and order_qty is the exact shortfall."
+      },
       "OrderList": {
         "properties": {
           "items": {
@@ -8862,6 +8998,66 @@
           "name"
         ],
         "title": "SupplierCreate"
+      },
+      "SupplierOrderOut": {
+        "properties": {
+          "supplier_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Id",
+            "description": "null = ingredients with no supplier"
+          },
+          "supplier_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Name"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/OrderLineOut"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "cost_cents": {
+            "type": "integer",
+            "title": "Cost Cents",
+            "description": "Sum of the lines with a known pack price"
+          }
+        },
+        "type": "object",
+        "required": [
+          "supplier_id",
+          "supplier_name",
+          "phone",
+          "lines",
+          "cost_cents"
+        ],
+        "title": "SupplierOrderOut"
       },
       "SupplierOut": {
         "properties": {

@@ -100,6 +100,27 @@ STOCK = {
     "Basmati rice": (18144, 6000, 11200),
     "Mango pulp": (3400, 850, 0),
 }
+# Who each ingredient is ordered from (its default supplier and the supplier on its prices).
+SUPPLIERS = {
+    ("Metro Meat & Dairy", "555-0142"): [
+        "Chicken thigh",
+        "Lamb shoulder",
+        "Paneer",
+        "Butter",
+        "Cream",
+        "Yogurt",
+    ],
+    ("Green Valley Produce", "555-0187"): ["Onion", "Tomatoes", "Spinach"],
+    ("Spice Bazaar Wholesale", None): [
+        "Tomato puree",
+        "Ginger-garlic paste",
+        "Garam masala",
+        "Chickpeas",
+        "Flour",
+        "Basmati rice",
+        "Mango pulp",
+    ],
+}
 # name: (yield_qty, yield_unit, [(ingredient or sub-recipe, qty)]); sub-recipes come first
 RECIPES: dict[str, tuple[int, str, list[tuple[str, int]]]] = {
     "Onion masala": (
@@ -251,24 +272,35 @@ async def seed(password: str, reset: bool = False) -> None:
             resp.raise_for_status()
             return resp.json()
 
+        supplier_of: dict[str, str] = {}
+        for (supplier, phone), names in SUPPLIERS.items():
+            row = await call("POST", "/v1/suppliers", {"name": supplier, "phone": phone})
+            supplier_of |= dict.fromkeys(names, row["id"])
         ids: dict[str, str] = {}
         for name, (unit, qty, cents) in INGREDIENTS.items():
             par, reorder, _ = STOCK[name]
-            body = {"name": name, "base_unit": unit, "par_level": par, "reorder_point": reorder}
+            body = {
+                "name": name,
+                "base_unit": unit,
+                "par_level": par,
+                "reorder_point": reorder,
+                "default_supplier_id": supplier_of[name],
+            }
             ids[name] = (await call("POST", "/v1/ingredients", body))["id"]
             prices = f"/v1/ingredients/{ids[name]}/prices"
             # The starting price predates the demo window; some then move inside it.
+            pack = {"pack_qty": qty, "supplier_id": supplier_of[name]}
             await call(
                 "POST",
                 prices,
-                {"pack_qty": qty, "pack_price_cents": cents, "observed_at": _days_ago(DAYS + 14)},
+                {**pack, "pack_price_cents": cents, "observed_at": _days_ago(DAYS + 14)},
             )
             if name in PRICE_MOVES:
                 ago, moved = PRICE_MOVES[name]
                 await call(
                     "POST",
                     prices,
-                    {"pack_qty": qty, "pack_price_cents": moved, "observed_at": _days_ago(ago)},
+                    {**pack, "pack_price_cents": moved, "observed_at": _days_ago(ago)},
                 )
         for name, (yqty, yunit, lines) in RECIPES.items():
             recipe = await call(

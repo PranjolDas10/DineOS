@@ -105,6 +105,33 @@ class StockLevelOut(BaseModel):
     counted_at: datetime | None
 
 
+class OrderLineOut(BaseModel):
+    """One ingredient to reorder. Quantities are in the base unit. With a known pack size
+    (from the latest price), `packs` whole packs of `pack_qty` make `order_qty`; without one,
+    packs is null and order_qty is the exact shortfall."""
+
+    ingredient_id: UUID
+    name: str
+    base_unit: BaseUnit
+    status: StockStatus
+    on_hand: Decimal
+    par_level: Decimal
+    needed: Annotated[Decimal, Field(description="par_level minus on hand (on hand floored at 0)")]
+    pack_qty: Decimal | None
+    pack_price_cents: int | None
+    packs: int | None
+    order_qty: Decimal
+    cost_cents: Annotated[int | None, Field(description="packs x pack_price_cents")]
+
+
+class SupplierOrderOut(BaseModel):
+    supplier_id: Annotated[UUID | None, Field(description="null = ingredients with no supplier")]
+    supplier_name: str | None
+    phone: str | None
+    lines: list[OrderLineOut]
+    cost_cents: Annotated[int, Field(description="Sum of the lines with a known pack price")]
+
+
 class MovementIn(BaseModel):
     """A stock change entered on a device. The client's UUIDv7 id makes a retried sync a no-op.
     Counts go to /v1/stock/counts, waste to /v1/waste (it needs a reason), and sale usage is

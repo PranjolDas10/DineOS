@@ -90,6 +90,15 @@ export default async function StockPage({ searchParams }: PageProps<"/stock">) {
                 ? "Nothing is low or out."
                 : `${short} ${short === 1 ? "ingredient is" : "ingredients are"} low or out.`}{" "}
             Count and log waste on the phone.
+            {seesMoney && (
+              <>
+                {" "}
+                <Link href="/purchase-orders" className="link">
+                  See what to order
+                </Link>
+                .
+              </>
+            )}
           </p>
         </div>
         <nav aria-label="Show" className="flex rounded-md border border-line bg-surface p-0.5">
