@@ -20,11 +20,13 @@ export function OrderSheet({ order, restaurant, date }: { order: Order; restaura
   const [counts, setCounts] = useState(() => suggested(order));
   const [dropped, setDropped] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const canShare = useSyncExternalStore(noop, () => "share" in navigator, () => false);
 
   const lines = order.lines.filter((l) => !dropped.includes(l.ingredient_id));
   const items: (OrderItem & { id: string })[] = lines.map((l) => {
-    const count = Math.max(Number(counts[l.ingredient_id]) || 0, 0);
+    const typed = Math.max(Number(counts[l.ingredient_id]) || 0, 0);
+    const count = l.pack_qty === null ? typed : Math.round(typed); // whole packs
     const cents = l.pack_price_cents === null ? null : count * l.pack_price_cents;
     return { id: l.ingredient_id, name: l.name, base_unit: l.base_unit, pack_qty: l.pack_qty, count, cents };
   });
@@ -37,7 +39,13 @@ export function OrderSheet({ order, restaurant, date }: { order: Order; restaura
   const headingId = `order-${order.supplier_id ?? "none"}`;
 
   async function copy() {
-    await navigator.clipboard.writeText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      setCopyFailed(true); // no clipboard (insecure page, permission denied): the message above can be selected
+      return;
+    }
+    setCopyFailed(false);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
@@ -150,6 +158,11 @@ export function OrderSheet({ order, restaurant, date }: { order: Order; restaura
           <span role="status" className="text-sm text-ok">
             {copied && "Copied. Paste it into WhatsApp, a text or an email."}
           </span>
+          {copyFailed && (
+            <span role="alert" className="text-sm text-danger">
+              Could not copy. Select the message above and copy it by hand.
+            </span>
+          )}
         </div>
       </div>
     </section>

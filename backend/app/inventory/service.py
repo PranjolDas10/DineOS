@@ -158,8 +158,9 @@ def order_line(
     return needed, packs, packs * pack_qty
 
 
-# Pack size and price per ingredient: the latest price from its default supplier, else the
-# latest from anyone (and that supplier becomes the one to order from).
+# Pack size and price per ingredient. With a default supplier only its own prices (or prices
+# with no supplier) count: another supplier's pack would misprice the order. With no default
+# supplier the latest price from anyone counts, and that price's supplier is the one to order from.
 _PACKS = """
 SELECT i.id, coalesce(i.default_supplier_id, p.supplier_id) AS supplier_id,
     p.pack_qty, p.pack_price_cents
@@ -167,6 +168,7 @@ FROM ingredients i
 LEFT JOIN LATERAL (
     SELECT supplier_id, pack_qty, pack_price_cents FROM ingredient_prices
     WHERE ingredient_id = i.id
+        AND coalesce(supplier_id = i.default_supplier_id, true)
     ORDER BY coalesce(supplier_id = i.default_supplier_id, false) DESC, observed_at DESC, id DESC
     LIMIT 1
 ) p ON true

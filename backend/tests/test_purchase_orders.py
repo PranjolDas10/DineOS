@@ -69,6 +69,9 @@ async def test_suggested_orders_group_by_supplier(
     # No default supplier: the latest price's supplier is the one to order from.
     paneer = await ingredient("Paneer", 8000, 2400, 4000)
     await post(f"/v1/ingredients/{paneer}/prices", price(dairy, 2000, 4180, 1))
+    # Default supplier with no price of its own: another supplier's pack must not price it.
+    butter = await ingredient("Butter", 4000, 500, 1500, default_supplier_id=dairy)
+    await post(f"/v1/ingredients/{butter}/prices", price(produce, 1000, 900, 3))
     # No price and no supplier: exact shortfall, in the supplier-less order.
     mango = await ingredient("Mango pulp", 1000, 250, 400)
     # Left out: at par, below par but above the reorder point (not due yet), never counted, no par.
@@ -81,7 +84,7 @@ async def test_suggested_orders_group_by_supplier(
     assert resp.status_code == 200, resp.text
     orders = resp.json()
     assert [(o["supplier_name"], [ln["name"] for ln in o["lines"]]) for o in orders] == [
-        ("Dairy Co", ["Paneer"]),
+        ("Dairy Co", ["Butter", "Paneer"]),
         ("Produce Co", ["Tomatoes"]),
         (None, ["Mango pulp"]),
     ]
@@ -93,7 +96,10 @@ async def test_suggested_orders_group_by_supplier(
     assert D(line["needed"]) == 10200
     assert (D(line["pack_qty"]), line["packs"], D(line["order_qty"])) == (D(5000), 3, D(15000))
     assert line["cost_cents"] == produce_order["cost_cents"] == 6000
-    assert dairy_order["lines"][0]["packs"] == 3 and dairy_order["cost_cents"] == 3 * 4180
+    butter_line, paneer_line = dairy_order["lines"]
+    assert (butter_line["packs"], D(butter_line["order_qty"])) == (None, D(3500))
+    assert butter_line["pack_qty"] is None and butter_line["cost_cents"] is None
+    assert paneer_line["packs"] == 3 and dairy_order["cost_cents"] == 3 * 4180
     mango_line = loose["lines"][0]
     assert mango_line["ingredient_id"] == mango
     assert (mango_line["packs"], D(mango_line["order_qty"])) == (None, D(750))
