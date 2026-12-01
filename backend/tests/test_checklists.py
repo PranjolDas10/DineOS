@@ -128,6 +128,35 @@ async def test_checks_are_idempotent_and_order_independent(
     assert (await client.post(url, json=stranger, headers=h)).status_code == 422
 
 
+async def test_completion_time_is_when_the_phone_finished_not_when_it_synced(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]]
+) -> None:
+    """A phone that finished offline before the due time and syncs after it must not be Late."""
+    _, h = tenant
+    await make_template(client, h)
+    [run] = (await today(client, h))["runs"]
+    fryer, walk_in, cash = (i["id"] for i in run["items"])
+    url = f"/v1/checklists/runs/{run['id']}/checks"
+    # Due 03:30Z; finished at 03:10Z on the device, synced now (long after).
+    first = {"checks": [op(fryer, "2026-10-21T03:05Z"), op(walk_in, "2026-10-21T03:10Z")]}
+    assert (await client.post(url, json=first, headers=h)).json()["completed_at"] is None
+    last = {"checks": [op(cash, "2026-10-21T03:08Z")]}
+    done = (await client.post(url, json=last, headers=h)).json()
+    assert datetime.fromisoformat(done["completed_at"]) == datetime(2026, 10, 21, 3, 10, tzinfo=UTC)
+    assert datetime.fromisoformat(done["completed_at"]) < datetime.fromisoformat(run["due_at"])
+
+    # An older event arriving later changes nothing; a newer recheck moves it.
+    older = {"checks": [op(fryer, "2026-10-21T03:00Z", checked=False)]}
+    assert (await client.post(url, json=older, headers=h)).json()["completed_at"] == done[
+        "completed_at"
+    ]
+    redo = {"checks": [op(cash, "2026-10-21T03:20Z", checked=False), op(cash, "2026-10-21T03:25Z")]}
+    again = (await client.post(url, json=redo, headers=h)).json()
+    assert datetime.fromisoformat(again["completed_at"]) == datetime(
+        2026, 10, 21, 3, 25, tzinfo=UTC
+    )
+
+
 async def test_overdue_alert_fires_once_and_not_for_finished_runs(
     client: AsyncClient, tenant: tuple[UUID, dict[str, str]]
 ) -> None:
@@ -310,3 +339,15 @@ async def test_staff_see_checklists_but_only_managers_edit_templates(
         headers={**staff, "If-Match": '"1"'},
     )
     assert edit.status_code == 403
+
+
+async def test_a_phone_clock_ahead_cannot_complete_a_run_in_the_future(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]]
+) -> None:
+    _, h = tenant
+    await make_template(client, h)
+    [run] = (await today(client, h))["runs"]
+    url = f"/v1/checklists/runs/{run['id']}/checks"
+    ahead = {"checks": [op(i["id"], "2099-01-01T00:00Z") for i in run["items"]]}
+    done = (await client.post(url, json=ahead, headers=h)).json()
+    assert datetime.fromisoformat(done["completed_at"]) <= datetime.now(UTC)
