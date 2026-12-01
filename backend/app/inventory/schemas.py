@@ -51,7 +51,7 @@ class SupplierUpdate(BaseModel):
 
     @model_validator(mode="after")
     def archived_not_null(self) -> Self:
-        _not_null(self, "archived")
+        _not_null(self, "name", "archived")
         return self
 
 
@@ -89,7 +89,7 @@ class IngredientUpdate(BaseModel):
 
     @model_validator(mode="after")
     def not_null(self) -> Self:
-        _not_null(self, "storage_area", "archived")
+        _not_null(self, "name", "storage_area", "archived")
         return self
 
 

@@ -135,6 +135,8 @@ async def test_ingredient_storage_area_and_archive(
     # Omitting it leaves it alone; an unknown area or an explicit null is a 422, not a 500.
     kept = await client.patch(url, json={"name": "Peas"}, headers={**tenant, "If-Match": '"2"'})
     assert kept.json()["storage_area"] == "freezer"
+    nulled = await client.patch(url, json={"name": None}, headers={**tenant, "If-Match": '"3"'})
+    assert nulled.status_code == 422  # a NOT NULL column, not a 500
     for area in ("garage", None):
         res = await client.patch(
             url, json={"storage_area": area}, headers={**tenant, "If-Match": '"3"'}
