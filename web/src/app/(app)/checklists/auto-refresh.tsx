@@ -11,7 +11,8 @@ const EVERY_MS = 15_000;
 export function AutoRefresh() {
   const router = useRouter();
   useEffect(() => {
-    const tick = () => document.visibilityState === "visible" && router.refresh();
+    // Not while a dialog is open: a refresh re-signs the photo URLs and would reload the open photo.
+    const tick = () => document.visibilityState === "visible" && !document.querySelector("dialog[open]") && router.refresh();
     const timer = setInterval(tick, EVERY_MS);
     document.addEventListener("visibilitychange", tick);
     return () => {
