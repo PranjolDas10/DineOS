@@ -8472,6 +8472,31 @@
             "type": "boolean",
             "title": "Checked"
           },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At",
+            "description": "When the latest check happened (device time)"
+          },
+          "checked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked By",
+            "description": "Who ticked it; null if unknown or not checked"
+          },
           "photo_url": {
             "anyOf": [
               {
@@ -8489,6 +8514,8 @@
         "required": [
           "label",
           "checked",
+          "checked_at",
+          "checked_by",
           "photo_url"
         ],
         "title": "RunItem"

@@ -10,7 +10,7 @@ test("pages pass axe in light and dark", async ({ page }) => {
   test.setTimeout(120_000); // every page twice: past the default 30s as pages are added
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const path of ["/", "/menu", "/orders", "/alerts", "/receipts", "/schedule", "/stock", "/purchase-orders"]) {
+    for (const path of ["/", "/menu", "/orders", "/alerts", "/receipts", "/schedule", "/stock", "/checklists", "/purchase-orders"]) {
       await page.goto(path);
       await expectAccessible(page);
     }

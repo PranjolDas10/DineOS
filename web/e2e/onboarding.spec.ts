@@ -67,6 +67,13 @@ test("an owner invites staff, who join from the link and see only staff pages", 
   await expect(nav.getByRole("link", { name: "Receipts" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Team" })).toHaveCount(0);
 
+  // Staff can follow tonight's checklist, but not change what gets checked.
+  await nav.getByRole("link", { name: "Checklists" }).click();
+  await expect(phone.getByRole("heading", { level: 1, name: "Checklists" })).toBeVisible();
+  await expect(phone.getByRole("article", { name: "Closing checklist" })).toBeVisible();
+  await expect(phone.getByRole("button", { name: "New checklist" })).toHaveCount(0);
+  await expectAccessible(phone);
+
   // The link worked once.
   await phone.goto(new URL(link).pathname);
   await expect(phone.getByRole("heading", { level: 1, name: "This invite can't be used" })).toBeVisible();

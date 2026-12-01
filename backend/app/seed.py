@@ -21,7 +21,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
@@ -31,6 +31,7 @@ from app.auth.cli import create_owner
 from app.auth.service import hash_password
 from app.auth.tokens import issue_access
 from app.checklists import service as checklists
+from app.checklists.models import Check, Run
 from app.config import MigrationSettings
 from app.db import SessionLocal, set_tenant
 from app.inventory import service as inventory
@@ -372,6 +373,7 @@ async def seed(password: str, reset: bool = False) -> None:
         pass
     await _seed_stock(tenant, today, tz)
     await _seed_receipts(tenant, today)
+    await _seed_checklists(tenant, today, tz)
     async with SessionLocal() as session, session.begin():
         await set_tenant(session, tenant)
         # What confirming a receipt writes when a price moved (see receipts/review.py).
@@ -384,6 +386,68 @@ async def seed(password: str, reset: bool = False) -> None:
                 " Menu costs shows which dishes it changes.",
             )
     print(f"Seeded {n} orders over {DAYS} days and {len(RECEIPTS)} receipts. Log in as {EMAIL}.")
+
+
+# Days ago -> how the closing checklist went: on time, late, or never finished (items done).
+CHECKLIST_DAYS = {1: "on_time", 2: "on_time", 3: "late", 4: "on_time", 5: "missed:8", 6: "on_time",
+                  7: "late", 8: "on_time", 9: "on_time", 10: "missed:4"}  # fmt: skip
+
+
+async def _seed_checklists(tenant: uuid.UUID, today: date, tz: ZoneInfo) -> None:
+    """Ten past closings (on time, late, missed) with who ticked what, a few photo proofs, and
+    tonight's run half done, so the Checklists page has history and live progress to show."""
+    rng = random.Random(11)
+    now = datetime.now(tz)
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, tenant)
+        people = list(await session.scalars(text("SELECT user_id FROM memberships ORDER BY role")))
+        for ago in (*CHECKLIST_DAYS, 0):
+            day = today - timedelta(days=ago)
+            await checklists.materialize(session, day)
+            run = await session.scalar(select(Run).where(Run.business_date == day))
+            assert run is not None
+            outcome = CHECKLIST_DAYS.get(ago, "tonight")
+            n = len(run.items) if not outcome.startswith("missed") else int(outcome.split(":")[1])
+            if outcome == "tonight":
+                n, finish = 5, now - timedelta(minutes=4)
+            elif outcome == "late":
+                finish = run.due_at + timedelta(minutes=rng.randint(20, 50))
+            else:
+                finish = run.due_at - timedelta(minutes=rng.randint(10, 40))
+            for i, item in enumerate(run.items[:n]):
+                photo = None
+                if i == 2 and ago % 2 == 0:  # the walk-in temperature, as proof
+                    photo = f"{tenant}/demo-check-{uuid.uuid4()}.svg"
+                    svg = _proof_svg(item["label"], day)
+                    await asyncio.to_thread(storage.put_bytes, photo, svg, "image/svg+xml")
+                session.add(
+                    Check(
+                        id=uuid.uuid4(),
+                        run_id=run.id,
+                        item_id=uuid.UUID(item["id"]),
+                        checked=True,
+                        checked_at=finish - timedelta(minutes=(n - 1 - i) * 4),
+                        checked_by=people[(i + ago) % len(people)],
+                        photo_key=photo,
+                    )
+                )
+            if ago > 0:
+                run.alerted_at = now  # past runs: no overdue alert for a demo's history
+                run.completed_at = finish if n == len(run.items) else None
+
+
+def _proof_svg(label: str, day: date) -> bytes:
+    """A plain drawn card standing in for a phone photo of a closing task."""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320">'
+        '<rect width="480" height="320" fill="#e8e6df"/>'
+        '<rect x="40" y="40" width="400" height="240" rx="12" fill="#f4f3ee"'
+        ' stroke="#b9b6aa" stroke-width="3"/>'
+        '<g font-family="Arial, sans-serif" fill="#2b2b2b">'
+        '<text x="64" y="110" font-size="22" font-weight="700">38 F</text>'
+        f'<text x="64" y="150" font-size="16">{escape(label)}</text>'
+        f'<text x="64" y="180" font-size="14" fill="#6b6a62">{day:%b %d, %Y}</text></g></svg>'
+    ).encode()
 
 
 async def _seed_stock(tenant: uuid.UUID, today: date, tz: ZoneInfo) -> None:

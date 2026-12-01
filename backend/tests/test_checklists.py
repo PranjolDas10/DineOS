@@ -12,10 +12,11 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
+from app.auth.tokens import issue_access
 from app.checklists import service
 from app.config import MigrationSettings
 from app.db import SessionLocal, set_tenant
-from tests.conftest import MakeTenant, auth_headers
+from tests.conftest import MakeTenant, add_user, auth_headers
 
 pytestmark = pytest.mark.anyio
 TUESDAY = "2026-10-20"
@@ -263,3 +264,49 @@ async def test_history_pages_most_recent_day_first(
     ).json()
     assert [r["business_date"] for r in rest["items"]] == ["2026-10-19"]
     assert rest["next_cursor"] is None
+
+
+async def test_items_show_who_ticked_them_and_when(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]]
+) -> None:
+    tenant_id, h = tenant
+    user_id = await add_user(tenant_id, f"priya.{uuid.uuid4().hex[:6]}@example.com", role="staff")
+    staff = {"Authorization": f"Bearer {issue_access(user_id, tenant_id, 'staff')}"}
+
+    await make_template(client, h)
+    [run] = (await today(client, h))["runs"]
+    fryer, walk_in = run["items"][0]["id"], run["items"][1]["id"]
+    url = f"/v1/checklists/runs/{run['id']}/checks"
+    resp = await client.post(url, json={"checks": [op(fryer, "2026-10-21T03:00Z")]}, headers=staff)
+    items = resp.json()["items"]
+    assert items[0]["checked_by"].startswith("priya.")
+    assert items[0]["checked_at"].startswith("2026-10-21T03:00")
+    # Someone whose account row is gone (here: a token with no user) shows as unknown, not an error.
+    await client.post(url, json={"checks": [op(walk_in, "2026-10-21T03:01Z")]}, headers=h)
+    [seen] = (await today(client, h))["runs"]
+    assert [i["checked_by"] is None for i in seen["items"]] == [False, True, True]
+    assert seen["items"][1]["checked_at"] is not None  # checked, by nobody we can name
+    assert seen["items"][2]["checked_at"] is None  # not checked: no stale who or when
+    # Unchecking clears them.
+    await client.post(url, json={"checks": [op(fryer, "2026-10-21T03:05Z", False)]}, headers=h)
+    [seen] = (await today(client, h))["runs"]
+    assert seen["items"][0]["checked_by"] is None and seen["items"][0]["checked_at"] is None
+
+
+async def test_staff_see_checklists_but_only_managers_edit_templates(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]]
+) -> None:
+    tenant_id, h = tenant
+    staff = auth_headers(tenant_id, "staff")
+    template = await make_template(client, h)
+    assert (await client.get("/v1/checklists/today", headers=staff)).status_code == 200
+    assert (await client.get("/v1/checklists/runs", headers=staff)).status_code == 200
+    assert (await client.get("/v1/checklists/templates", headers=staff)).status_code == 200
+    made = await client.post("/v1/checklists/templates", json=CLOSE, headers=staff)
+    assert made.status_code == 403
+    edit = await client.patch(
+        f"/v1/checklists/templates/{template['id']}",
+        json={"active": False},
+        headers={**staff, "If-Match": '"1"'},
+    )
+    assert edit.status_code == 403
