@@ -21,7 +21,8 @@ export async function api() {
   });
   client.use({
     onResponse({ response }) {
-      if (response.status === 401) redirect("/login");
+      // The API checks the membership on every request: a changed role or removal is a 401 here.
+      if (response.status === 401) redirect("/auth/reauth");
     },
   });
   return client;
