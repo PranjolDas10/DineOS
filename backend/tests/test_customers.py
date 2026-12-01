@@ -1,8 +1,10 @@
 """Customers (CRM-lite): minimal-PII identity, projection, replay, stats, repeat rate, isolation."""
 
+import base64
 import hashlib
 import hmac
 import json
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -98,15 +100,16 @@ def test_identity_holds_a_keyed_hash_a_short_name_and_four_digits_only() -> None
     assert a is not None
     assert a["name"] == "Priya S." and a["last4"] == "4417"
     assert a["key"] is not None and len(a["key"]) == 64
-    # Formatting doesn't make a new person; a different number does.
+    # Formatting and a country code don't make a new person; a different number does.
     assert customers.phone_customer("15550104417") == {**a, "name": None}
+    assert customers.phone_customer("555-010-4417") == {**a, "name": None}
     other = customers.phone_customer("+1 555 010 9999")
     assert other is not None and other["key"] != a["key"]
     # Keyed, not a bare hash: an attacker with the database can't confirm a phone number.
-    assert a["key"] != hashlib.sha256(b"phone:15550104417").hexdigest()
-    assert a["key"] == hmac.new(customers._key(), b"phone:15550104417", "sha256").hexdigest()
+    assert a["key"] != hashlib.sha256(b"phone:5550104417").hexdigest()
+    assert a["key"] == hmac.new(customers._key(), b"phone:5550104417", "sha256").hexdigest()
     # A platform id and a phone with the same digits are different identities.
-    assert customers.platform_customer("doordash", "15550104417") != {**a, "name": None}
+    assert customers.platform_customer("doordash", "5550104417") != {**a, "name": None}
     # Nothing to recognise: no phone, a too-short phone, no platform id.
     assert customers.phone_customer(None, "Priya S") is None
     assert customers.phone_customer("12345", None) is None
@@ -184,6 +187,23 @@ async def test_projection_is_idempotent_across_redelivery_reprojection_and_repla
         linked = await session.scalar(text("SELECT count(*) FROM orders WHERE customer_id IS NULL"))
     assert (rows, linked) == (2, 1)  # two people, and only the anonymous order has no link
     assert await snapshot() == expected
+
+
+async def test_a_stale_event_cannot_change_the_customer(client: AsyncClient, tenant: UUID) -> None:
+    older, newer = person("+1 555 010 0001", "Ann Lee"), person("+1 555 010 0001", "Ann Smith")
+    await feed(tenant, sale("o1", "2026-11-03T12:00", older))
+    await feed(tenant, sale("o1", "2026-11-03T12:00", newer, total=2500))
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, tenant)
+        first = (
+            await session.execute(text("SELECT id, payload FROM order_events ORDER BY id LIMIT 1"))
+        ).one()
+        # The older version arrives late (a delayed task): refused, and it leaves no trace.
+        assert (
+            await service.project(session, "pickup", dict(first.payload), first.id, {}) == "stale"
+        )
+    [c] = (await get(client, tenant, "/v1/customers"))["items"]
+    assert (c["name"], c["spend_cents"]) == ("Ann S.", 2500)
 
 
 async def test_replay_builds_customers_for_orders_projected_before_they_existed(
@@ -345,10 +365,17 @@ async def test_list_sorts_searches_and_pages_without_skipping_or_repeating(
     found = await get(client, tenant, "/v1/customers", q="name3")
     assert [c["name"] for c in found["items"]] == ["Name3 X."]
     assert (await get(client, tenant, "/v1/customers", q="%"))["items"] == []  # not a wildcard
-    junk = await client.get(
-        "/v1/customers", params={"cursor": "not-a-cursor"}, headers=auth_headers(tenant)
-    )
-    assert junk.status_code == 422
+    for junk in (
+        "not-a-cursor",
+        base64.urlsafe_b64encode(f"{2**70}|{uuid.uuid4()}".encode()).decode(),  # beyond bigint
+    ):
+        bad = await client.get(
+            "/v1/customers", params={"sort": "orders", "cursor": junk}, headers=auth_headers(tenant)
+        )
+        assert bad.status_code == 422
+    naive = base64.urlsafe_b64encode(f"2026-11-03T12:00:00|{uuid.uuid4()}".encode()).decode()
+    got = await client.get("/v1/customers", params={"cursor": naive}, headers=auth_headers(tenant))
+    assert got.status_code == 422  # a time with no zone
 
 
 # -- webhook end to end, and who can see it ---------------------------------------------

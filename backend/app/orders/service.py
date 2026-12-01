@@ -25,7 +25,7 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, insert, literal_column, select, text
+from sqlalchemy import delete, func, insert, literal_column, select, text, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -226,9 +226,6 @@ async def project(
         "total_cents": subtotal + payload["tax_cents"] + payload["tip_cents"],
         "event_id": event_id,
     }
-    if payload.get("customer"):
-        # Only when the payload names one: a version without it never un-links the order.
-        values["customer_id"] = await customers.upsert(session, payload["customer"])
     stmt = pg_insert(Order).values(**values)
     stmt = stmt.on_conflict_do_update(
         index_elements=["tenant_id", "source", "external_id"],
@@ -248,6 +245,13 @@ async def project(
     if row is None:
         return "stale"
     order_id: UUID = row["id"]
+    if payload.get("customer"):
+        # After the guarded upsert, so a stale event can't touch the customer either. Only when
+        # the payload names one: a version without it never un-links the order.
+        customer_id = await customers.upsert(session, payload["customer"])
+        await session.execute(
+            update(Order).where(Order.id == order_id).values(customer_id=customer_id)
+        )
     await session.execute(delete(OrderItem).where(OrderItem.order_id == order_id))
     if items:
         await session.execute(

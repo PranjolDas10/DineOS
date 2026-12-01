@@ -64,7 +64,11 @@ def display_name(full: str | None) -> str | None:
 
 
 def _digits(phone: str | None) -> str:
-    return "".join(c for c in phone or "" if c.isdigit())
+    """The digits of a phone number, without a leading US country code, so "+1 555 010 4417"
+    and "555-010-4417" are one person. ponytail: only +1 is known; another country code typed
+    sometimes and not others would split one person in two. Normalise per country if needed."""
+    digits = "".join(c for c in phone or "" if c.isdigit())
+    return digits[1:] if len(digits) == 11 and digits.startswith("1") else digits
 
 
 def phone_customer(phone: str | None, name: str | None = None) -> dict[str, str | None] | None:
@@ -131,7 +135,12 @@ def _encode(value: Any, customer_id: UUID) -> str:
 def _decode(cursor: str, sort: str) -> tuple[Any, UUID]:
     try:
         raw, _, cid = base64.urlsafe_b64decode(cursor.encode()).decode().partition("|")
-        return (datetime.fromisoformat(raw) if sort == "last_order" else int(raw)), UUID(cid)
+        value = datetime.fromisoformat(raw) if sort == "last_order" else int(raw)
+        # A value Postgres can't bind (a naive time, beyond bigint) is a bad cursor, not a 500.
+        ok = value.tzinfo is not None if isinstance(value, datetime) else abs(value) < 2**63
+        if not ok:
+            raise ValueError("out of range")
+        return value, UUID(cid)
     except (binascii.Error, ValueError):
         raise Problem(422, "Invalid cursor.") from None
 
