@@ -131,24 +131,47 @@ async def checklist_overdue(session: AsyncSession, payload: dict[str, Any]) -> N
     run.alerted_at = datetime.now(UTC)
 
 
+async def _names(session: AsyncSession, user_ids: set[UUID]) -> dict[UUID, str]:
+    """Who ticked: the part of the email before the @ (users have no display name yet).
+    RLS lets the tenant read only its own members, so a removed member shows as nobody."""
+    if not user_ids:
+        return {}
+    rows = await session.execute(
+        text("SELECT id, split_part(email, '@', 1) FROM users WHERE id = ANY(:ids)"),
+        {"ids": list(user_ids)},
+    )
+    return {row[0]: row[1] for row in rows}
+
+
 async def run_state(session: AsyncSession, run: Run) -> dict[str, Any]:
     """Each item's state is its check event with the latest checked_at (tie: highest id).
     Arrival order doesn't matter, so offline phones syncing late can't flip newer state.
     A checked item shows the photo attached to that latest check (photo proof of this check,
     never an older one)."""
     latest = await session.execute(
-        select(Check.item_id, Check.checked, Check.photo_key)
+        select(Check.item_id, Check.checked, Check.photo_key, Check.checked_at, Check.checked_by)
         .where(Check.run_id == run.id)
         .ext(distinct_on(Check.item_id))
         .order_by(Check.item_id, Check.checked_at.desc(), Check.id.desc())
     )
-    state = {item_id: (is_checked, key) for item_id, is_checked, key in latest}
+    state = {row.item_id: row for row in latest}
+    names = await _names(session, {r.checked_by for r in state.values() if r.checked_by})
     items = []
     for i in run.items:
-        is_checked, key = state.get(UUID(i["id"]), (False, None))
-        key = key if is_checked else None
+        row = state.get(UUID(i["id"]))
+        done = row is not None and row.checked
         items.append(
-            {**i, "checked": is_checked, "photo_url": storage.presign_get(key) if key else None}
+            {
+                **i,
+                "checked": done,
+                "checked_at": row.checked_at if row and done else None,
+                "checked_by": names.get(row.checked_by)
+                if row and done and row.checked_by
+                else None,
+                "photo_url": storage.presign_get(row.photo_key)
+                if row and done and row.photo_key
+                else None,
+            }
         )
     return {
         "id": run.id,
@@ -195,7 +218,7 @@ async def attach_photo(
 
 
 async def record_checks(
-    session: AsyncSession, run_id: UUID, checks: list[dict[str, Any]]
+    session: AsyncSession, run_id: UUID, checks: list[dict[str, Any]], user_id: UUID
 ) -> dict[str, Any]:
     """Apply a batch of check/uncheck ops from a phone's sync queue. Ops carry client ids,
     so replaying a batch after a timeout changes nothing."""
@@ -206,7 +229,7 @@ async def record_checks(
     if checks:
         await session.execute(
             insert(Check)
-            .values([{**c, "run_id": run_id} for c in checks])
+            .values([{**c, "run_id": run_id, "checked_by": user_id} for c in checks])
             .on_conflict_do_nothing(index_elements=["id"])
         )
     state = await run_state(session, run)

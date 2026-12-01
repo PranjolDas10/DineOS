@@ -2692,6 +2692,16 @@ export interface components {
             /** Checked */
             checked: boolean;
             /**
+             * Checked At
+             * @description When the latest check happened (device time)
+             */
+            checked_at: string | null;
+            /**
+             * Checked By
+             * @description Who ticked it; null if unknown or not checked
+             */
+            checked_by: string | null;
+            /**
              * Photo Url
              * @description Photo proof: presigned, short-lived; only while the item is checked
              */

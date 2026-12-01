@@ -54,6 +54,8 @@ class TemplateOut(BaseModel):
 
 class RunItem(Item):
     checked: bool
+    checked_at: datetime | None = Field(description="When the latest check happened (device time)")
+    checked_by: str | None = Field(description="Who ticked it; null if unknown or not checked")
     photo_url: str | None = Field(
         description="Photo proof: presigned, short-lived; only while the item is checked"
     )
@@ -139,9 +141,11 @@ async def today(session: TenantSession, day: date | None = None) -> Any:
 
 
 @router.post("/runs/{run_id}/checks", response_model=RunOut)
-async def record_checks(run_id: UUID, body: ChecksIn, session: TenantSession) -> Any:
+async def record_checks(
+    run_id: UUID, body: ChecksIn, claims: Claims, session: TenantSession
+) -> Any:
     checks = [c.model_dump() for c in body.checks]
-    return await service.record_checks(session, run_id, checks)
+    return await service.record_checks(session, run_id, checks, UUID(claims["sub"]))
 
 
 @router.get("/runs", response_model=Page[RunOut])

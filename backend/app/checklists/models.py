@@ -36,3 +36,4 @@ class Check(Entity):
     checked: Mapped[bool]
     checked_at: Mapped[datetime]
     photo_key: Mapped[str | None]
+    checked_by: Mapped[UUID | None]
