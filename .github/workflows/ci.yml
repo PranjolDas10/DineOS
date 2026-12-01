@@ -50,6 +50,8 @@ jobs:
       # Same role script Compose runs on a fresh volume.
       - run: psql postgresql://dineos:dineos@localhost:5432/dineos -f ../infra/postgres/init/01-app-role.sql
       - run: uv run alembic upgrade head
+      # One test (storage CORS) checks real preflight answers, so storage runs here too.
+      - run: docker run -d -p 8333:8333 chrislusf/seaweedfs server -s3 -dir=/data
       - run: uv run pytest
 
   web:

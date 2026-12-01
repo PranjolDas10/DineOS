@@ -92,20 +92,53 @@ def get_bytes(key: str) -> bytes:
     return body
 
 
+def cors_origins() -> list[str]:
+    """Sites allowed to PUT straight to storage: CORS_ALLOWED_ORIGINS (comma-separated), or
+    just the web dashboard (WEB_URL) when unset. Origins have no path or trailing slash."""
+    raw = settings.cors_allowed_origins or settings.web_url
+    origins = [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+    if not origins:  # S3 rejects an empty rule as malformed XML; say why instead
+        raise RuntimeError("Set CORS_ALLOWED_ORIGINS or WEB_URL to the dashboard's address.")
+    return origins
+
+
+def cors_configuration() -> dict[str, Any]:
+    """The browser uploads sales exports with a presigned PUT, so storage must answer its
+    preflight (OPTIONS) for our dashboard's origin. Per-bucket rules, because that is the
+    standard S3 API: the same call works on SeaweedFS and on AWS S3. Do not list OPTIONS in
+    the methods (SeaweedFS rejects it; preflight is answered on its own)."""
+    return {
+        "CORSRules": [
+            {
+                "ID": "dashboard-uploads",
+                "AllowedOrigins": cors_origins(),
+                "AllowedMethods": ["PUT", "GET", "HEAD"],
+                "AllowedHeaders": ["*"],
+                "ExposeHeaders": ["ETag"],
+                "MaxAgeSeconds": 3000,
+            }
+        ]
+    }
+
+
 def ensure_bucket() -> None:
-    """Idempotent setup, run once per deploy: python -m app.storage.
-    Retries while the storage server is still starting."""
+    """Idempotent setup, run once per deploy: python -m app.storage. Creates the bucket and
+    (re)applies its CORS rules from the current env. Retries while the server is starting."""
     client = _client(settings.s3_endpoint_url)
-    for _ in range(60):
+    for attempt in range(60):
         try:
-            client.head_bucket(Bucket=BUCKET)
+            try:
+                client.head_bucket(Bucket=BUCKET)
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] not in ("404", "NoSuchBucket", "NotFound"):
+                    raise  # e.g. 403: not ours, or a server error while starting: don't create
+                client.create_bucket(Bucket=BUCKET)
+            client.put_bucket_cors(Bucket=BUCKET, CORSConfiguration=cors_configuration())
             return
-        except ClientError:
-            client.create_bucket(Bucket=BUCKET)
-            return
-        except BotoCoreError:  # connection refused: server not up yet
+        except (BotoCoreError, ClientError):  # server still starting (refused, 5xx): retry
+            if attempt == 59:
+                raise
             time.sleep(1)
-    raise RuntimeError(f"storage at {settings.s3_endpoint_url} never came up")
 
 
 if __name__ == "__main__":

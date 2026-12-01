@@ -1,0 +1,5 @@
+order_id,placed_at,channel,item,quantity,unit_price,line_total,tax,tip
+e2e-{{RUN}}-1,{{DAY}}T12:15:00,dine_in,Butter Chicken,2,17.99,35.98,2.88,5.00
+e2e-{{RUN}}-1,{{DAY}}T12:15:00,dine_in,Garlic Naan,1,3.99,3.99,2.88,5.00
+e2e-{{RUN}}-2,{{DAY}}T13:40:00,ubereats,Chef's Special,1,22.00,22.00,1.76,0
+e2e-{{RUN}}-3,{{DAY}}T19:05:00,pickup,Paneer Makhani,1,16.99,16.99,1.36,2.00
