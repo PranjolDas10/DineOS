@@ -19,6 +19,7 @@ from app.inventory.router import router as inventory_router
 from app.ledger.router import router as ledger_router
 from app.menu.router import router as menu_router
 from app.observability import RequestContext, setup_logging, start_metrics_server
+from app.orders.customers_router import router as customers_router
 from app.orders.router import router as orders_router
 from app.push.router import router as push_router
 from app.receipts.router import router as receipts_router
@@ -48,6 +49,7 @@ app.include_router(scheduling_router)
 app.include_router(checklists_router)
 app.include_router(alerts_router)
 app.include_router(orders_router)
+app.include_router(customers_router)
 app.include_router(ledger_router)
 app.include_router(integrations_router)
 app.include_router(push_router)

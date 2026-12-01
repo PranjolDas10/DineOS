@@ -43,6 +43,18 @@ class Order(Entity):
     tip_cents: Mapped[int]
     total_cents: Mapped[int]
     event_id: Mapped[UUID]
+    customer_id: Mapped[UUID | None]
+    created_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+
+
+class Customer(Entity):
+    """Derived from order events (orders/customers.py). Minimal personal data."""
+
+    __tablename__ = "customers"
+    key_hash: Mapped[bytes]
+    name: Mapped[str | None]
+    phone_last4: Mapped[str | None]
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
 

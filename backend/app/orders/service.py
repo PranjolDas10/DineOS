@@ -34,7 +34,9 @@ from app import crud, jobs, storage
 from app.api import Problem
 from app.inventory import service as inventory
 from app.menu import service as menu
-from app.orders import parsing
+from app.orders import customers, parsing
+from app.orders.customers import phone_customer as phone_customer  # public: adapters
+from app.orders.customers import platform_customer as platform_customer  # use these two
 from app.orders.models import Order, OrderEvent, OrderItem, SalesImport
 
 
@@ -224,6 +226,9 @@ async def project(
         "total_cents": subtotal + payload["tax_cents"] + payload["tip_cents"],
         "event_id": event_id,
     }
+    if payload.get("customer"):
+        # Only when the payload names one: a version without it never un-links the order.
+        values["customer_id"] = await customers.upsert(session, payload["customer"])
     stmt = pg_insert(Order).values(**values)
     stmt = stmt.on_conflict_do_update(
         index_elements=["tenant_id", "source", "external_id"],

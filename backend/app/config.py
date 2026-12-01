@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     public_api_url: str = "http://localhost:8000"
     # The web dashboard's public address, for links the API hands out (invite links).
     web_url: str = "http://localhost:3000"
+    # Key for the HMAC that turns a customer's phone or platform id into the stored identity.
+    # Unset = derived from JWT_SECRET. Set it in production: changing it (or the JWT secret
+    # while this is unset) makes every customer look new again.
+    customer_hash_key: str | None = None
     # Firebase service-account key (JSON, raw or base64) for FCM push. Unset = push off.
     fcm_service_account_json: str | None = None
 
