@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # Presigned URLs embed the host in their signature, so they must be signed for the host
     # the phone will call (in Compose the API reaches storage as seaweedfs:8333, the phone can't).
     s3_public_endpoint_url: str = "http://localhost:8333"
+    # Sites whose browsers may PUT directly to storage (comma-separated origins). Empty = the
+    # web dashboard only (WEB_URL). Applied to the bucket by `python -m app.storage`.
+    cors_allowed_origins: str = ""
     # Cheapest model first; the eval harness decides whether a bigger one earns its cost.
     receipt_model: str = "claude-haiku-5-5"
     # Local dev only: with no ANTHROPIC_API_KEY, DEV_FAKE_EXTRACTOR=1 makes receipt parsing return

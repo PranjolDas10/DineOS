@@ -5,8 +5,10 @@ import { Ban, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, 
 import { api, me, must } from "@/lib/api";
 import { amount, channelName, money, moneyWhole } from "@/lib/format";
 import { addDays, dayLabel, zoned, zonedToUtc } from "@/lib/time";
+import { uuidv7 } from "@/lib/uuid";
 
 import { addToMenu, rebuild } from "./actions";
+import { CsvUpload } from "./csv-upload";
 import { LiveOrders } from "./live";
 
 export const metadata: Metadata = { title: "Orders" };
@@ -17,18 +19,6 @@ const IMPORT_STATUS = {
   imported: { label: "Imported", icon: CircleCheck, className: "bg-ok-bg text-ok" },
   failed: { label: "Couldn't import", icon: CircleAlert, className: "bg-danger-bg text-danger" },
 } as const;
-
-/** A UUIDv7 (48-bit millisecond time, then random bits), like every id the API makes: ids
- * sort by creation time, which is what keeps cursor pagination in a stable order. */
-function uuidv7() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  const now = Date.now();
-  for (let i = 0; i < 6; i++) bytes[i] = Math.floor(now / 2 ** (8 * (5 - i))) % 256; // big-endian ms
-  bytes[6] = 0x70 | (bytes[6] & 0x0f); // version 7
-  bytes[8] = 0x80 | (bytes[8] & 0x3f); // RFC variant
-  const hex = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
@@ -300,6 +290,8 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
           </div>
         </>
       )}
+
+      <CsvUpload unmatched={unmatched.items.length} />
 
       {imports.items.length > 0 && (
         <section aria-labelledby="imports" className="panel">
