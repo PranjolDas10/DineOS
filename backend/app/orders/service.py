@@ -63,12 +63,14 @@ async def import_sales(session: AsyncSession, payload: dict[str, Any]) -> None:
     imp = await session.get(SalesImport, UUID(payload["import_id"]))
     if imp is None or imp.status != "uploaded":
         return
-    raw = await asyncio.to_thread(storage.get_bytes, imp.object_key)
     tz = ZoneInfo(await session.scalar(text("SELECT timezone FROM tenants")))
     try:
+        raw = await asyncio.to_thread(
+            storage.get_bytes, imp.object_key, storage.CSV_MAX_BYTES, "text/csv"
+        )
         # utf-8-sig: files saved from Excel start with a byte-order mark.
         orders = parsing.parse_sales(raw.decode("utf-8-sig"), imp.source, tz)
-    except (parsing.SalesFileError, UnicodeDecodeError) as exc:
+    except (storage.Rejected, parsing.SalesFileError, UnicodeDecodeError) as exc:
         imp.status, imp.error = "failed", str(exc)[:2000]  # permanent: retrying won't fix the file
         return
 

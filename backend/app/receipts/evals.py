@@ -169,7 +169,7 @@ async def run(tenant: UUID, models: list[str], limit: int | None) -> list[dict[s
     for model in models:
         runs = []
         for item in dataset:
-            image = await asyncio.to_thread(storage.get_bytes, item["key"])
+            image = await asyncio.to_thread(storage.get_bytes, item["key"], storage.PHOTO_MAX_BYTES)
             started = time.perf_counter()
             try:
                 result = await extractor.extract(image, storage.media_type(item["key"]), model)

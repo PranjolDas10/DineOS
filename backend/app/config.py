@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     # a canned result instead of failing, so scans reach review. Has no effect once a key is set.
     anthropic_api_key: str | None = None
     dev_fake_extractor: bool = False
+    # Claude spend per restaurant per calendar month (UTC). The Anthropic limit is shared by
+    # every restaurant, so one restaurant (or one staff login) must not be able to use it up.
+    # Tokens count what parsed receipts used plus an estimate for those still waiting.
+    receipt_parses_per_month: int = 500
+    receipt_tokens_per_month: int = 2_000_000
     # Uber Eats Marketplace app. The secret also signs Uber's webhooks. Unset = integration off.
     uber_eats_client_id: str | None = None
     uber_eats_client_secret: str | None = None

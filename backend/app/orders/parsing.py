@@ -104,6 +104,10 @@ def parse_time(raw: str, tz: ZoneInfo) -> datetime:
     return value.astimezone(UTC)
 
 
+# A busy restaurant sells a few thousand items a day; a month export stays well under this.
+MAX_ROWS = 200_000
+
+
 def parse_sales(text: str, source: str, tz: ZoneInfo) -> list[Order]:
     columns = PROFILES[source]
     reader = csv.DictReader(io.StringIO(text))
@@ -114,6 +118,8 @@ def parse_sales(text: str, source: str, tz: ZoneInfo) -> list[Order]:
     orders: dict[str, Order] = {}
     errors: list[str] = []
     for line_no, row in enumerate(reader, start=2):  # line 1 is the header
+        if line_no > MAX_ROWS + 1:
+            raise SalesFileError(f"more than {MAX_ROWS:,} rows; split the export by date range")
 
         def col(name: str, row: dict[str, str] = row) -> str:
             return (row.get(columns[name]) or "").strip()
