@@ -68,3 +68,22 @@ async def test_prices_are_append_only(tenants: tuple[UUID, UUID, UUID]) -> None:
     a, _, _ = tenants
     with pytest.raises(DBAPIError, match="permission denied"):
         await as_app(a, "UPDATE ingredient_prices SET pack_price_cents = 0 RETURNING id")
+
+
+async def test_definer_functions_search_pg_temp_last(tenants: tuple[UUID, UUID, UUID]) -> None:
+    """Every SECURITY DEFINER function names pg_temp last, or a temp object could stand in
+    for one it uses. A new function without it fails here."""
+    async with SessionLocal() as session:
+        rows = await session.execute(
+            text(
+                "SELECT p.proname, p.proconfig FROM pg_proc p"
+                " JOIN pg_namespace n ON n.oid = p.pronamespace"
+                " WHERE n.nspname = 'public' AND p.prosecdef"
+            )
+        )
+        bad = [
+            r.proname
+            for r in rows
+            if "search_path=pg_catalog, public, pg_temp" not in (r.proconfig or [])
+        ]
+    assert bad == []

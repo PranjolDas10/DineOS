@@ -2,6 +2,7 @@
 proxies file bytes: clients upload straight to storage with a presigned PUT URL, and the
 worker reads the object back. Keys always start with "<tenant_id>/"."""
 
+import re
 import time
 import uuid
 from typing import Any, Literal
@@ -42,7 +43,7 @@ def photo_upload(tenant_id: str, content_type: str) -> dict[str, Any]:
 
 def is_photo_key(tenant_id: str, key: str) -> bool:
     """A key from photo_upload for this tenant, so a record can't point at another tenant's file."""
-    return key.startswith(f"{tenant_id}/") and key.rsplit(".", 1)[-1] in PHOTO_TYPES
+    return re.fullmatch(rf"{re.escape(tenant_id)}/[0-9a-f-]{{36}}\.(jpg|png|webp)", key) is not None
 
 
 def media_type(key: str) -> str:

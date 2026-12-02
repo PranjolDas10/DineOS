@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.alerts.router import router as alerts_router
 from app.api import install_problem_handlers
 from app.auth.router import router as auth_router
+from app.bodylimit import BodyLimit
 from app.checklists.router import router as checklists_router
 from app.config import settings
 from app.db import engine, get_session
@@ -36,11 +37,19 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 # Operation ids are the route function names ("today", not "today_v1_checklists_today_get"):
 # the generated Kotlin client turns them into method names. A test keeps them unique.
+# Interactive docs and the live spec only in development: the clients are generated from the
+# committed web/openapi.json, and a public map of every route helps nobody but an attacker.
 app = FastAPI(
-    title="DineOS", lifespan=lifespan, generate_unique_id_function=lambda route: route.name
+    title="DineOS",
+    lifespan=lifespan,
+    generate_unique_id_function=lambda route: route.name,
+    docs_url="/docs" if settings.dev_mode else None,
+    redoc_url="/redoc" if settings.dev_mode else None,
+    openapi_url="/openapi.json" if settings.dev_mode else None,
 )
 install_problem_handlers(app)
 app.add_middleware(RequestContext)
+app.add_middleware(BodyLimit)  # outermost: refuse before anything reads the body
 app.include_router(auth_router)
 app.include_router(inventory_router)
 app.include_router(menu_router)

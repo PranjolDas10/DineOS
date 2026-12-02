@@ -79,6 +79,7 @@ class Settings(BaseSettings):
                 ("JWT_SECRET", self.jwt_secret),
                 ("AWS_SECRET_ACCESS_KEY", self.aws_secret_access_key),
                 ("BFF_SHARED_SECRET", self.bff_shared_secret),
+                ("CUSTOMER_HASH_KEY", self.customer_hash_key),
             )
             if value and _PUBLIC_SECRET_MARKER in value
         ]
@@ -88,6 +89,12 @@ class Settings(BaseSettings):
                 f"{', '.join(public)}: public development value. Generate one with"
                 ' python -c "import secrets; print(secrets.token_urlsafe(48))"'
                 " (or set DEV_MODE=1 for local development only)."
+            )
+        if not self.dev_mode and not self.customer_hash_key:
+            # The fallback derives it from JWT_SECRET, so rotating that secret after an
+            # incident would silently split every customer in two.
+            raise ValueError(
+                "Set CUSTOMER_HASH_KEY (a long random value, kept forever) outside DEV_MODE."
             )
         return self
 

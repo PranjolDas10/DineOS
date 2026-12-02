@@ -52,7 +52,7 @@ test("pickup: the secret is shown once, rotating replaces it, and the curl examp
 
   await pickup.getByRole("button", { name: /^Disconnect/ }).click();
   await expect(pickup.getByText("Off", { exact: true })).toBeVisible();
-  expect((await post(url, rotated)).status).toBe(404); // not connected
+  expect((await post(url, rotated)).status).toBe(401); // not connected: same answer as a bad signature
 });
 
 test("Uber Eats: stores connect only through Uber's sign-in", async ({ page }) => {

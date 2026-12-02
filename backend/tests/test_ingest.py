@@ -212,7 +212,9 @@ async def test_pickup_webhook_is_signed_versioned_and_tenant_scoped(
 ) -> None:
     tenant, other = await make_tenant(), await make_tenant()
     url = f"/v1/webhooks/pickup/{tenant}"
-    assert (await client.post(url, content=pickup_order(1))).status_code == 404  # not connected
+    assert (
+        await client.post(url, content=pickup_order(1))
+    ).status_code == 401  # not connected: same answer as a bad signature
 
     connected = await client.post(
         "/v1/integrations", json={"provider": "pickup"}, headers=auth_headers(tenant)
@@ -231,7 +233,7 @@ async def test_pickup_webhook_is_signed_versioned_and_tenant_scoped(
     assert (await post(pickup_order(1), signature="0" * 64)).status_code == 401
     assert (await client.post(url, content=pickup_order(1))).status_code == 401  # unsigned
     # Another restaurant's URL with this restaurant's secret: not connected there.
-    assert (await post(pickup_order(1), to=f"/v1/webhooks/pickup/{other}")).status_code == 404
+    assert (await post(pickup_order(1), to=f"/v1/webhooks/pickup/{other}")).status_code == 401
     bad = b'{"order_id": "x", "version": 0}'
     assert (await post(bad)).status_code == 422
 
