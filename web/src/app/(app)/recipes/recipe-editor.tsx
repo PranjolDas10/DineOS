@@ -104,6 +104,7 @@ export function RecipeEditor({
               <select
                 className="field"
                 value={base}
+                disabled={version !== null} // already created (a first save half worked): its unit is fixed
                 onChange={(e) => {
                   const next = e.target.value as Base;
                   setBase(next);

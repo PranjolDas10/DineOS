@@ -57,7 +57,7 @@ export function PriceForm({ ingredient, suppliers }: { ingredient: Schemas["Ingr
           Pack size
           <span className="flex gap-2">
             <input inputMode="decimal" className="field w-full min-w-0 tabular-nums" value={qty} onChange={(e) => (setQty(e.target.value), setSaved(false))} />
-            <select aria-label="Pack unit" className="field" value={unit} onChange={(e) => setUnit(e.target.value)}>
+            <select aria-label="Pack measured in" className="field" value={unit} onChange={(e) => setUnit(e.target.value)}>
               {UNIT_CHOICES[base].map((u) => (
                 <option key={u}>{u}</option>
               ))}
@@ -69,7 +69,7 @@ export function PriceForm({ ingredient, suppliers }: { ingredient: Schemas["Ingr
           <input inputMode="decimal" placeholder="$24.00" className="field tabular-nums" value={price} onChange={(e) => (setPrice(e.target.value), setSaved(false))} />
         </label>
         <label className="grid gap-1.5 text-sm font-medium">
-          Supplier
+          Bought from
           <select className="field" value={supplier} onChange={(e) => setSupplier(e.target.value)}>
             <option value="">None</option>
             {suppliers.map((s) => (

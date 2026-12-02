@@ -29,7 +29,13 @@ export function ItemPicker({
   const id = useId();
   const [text, setText] = useState(selected?.name ?? "");
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState(-1); // -1: nothing highlighted, so Enter on a filled row changes nothing
+  // A choice made elsewhere (the new-ingredient dialog fills this row) shows its name here.
+  const [shownId, setShownId] = useState(selected?.id);
+  if (selected?.id !== shownId) {
+    setShownId(selected?.id);
+    setText(selected?.name ?? "");
+  }
 
   const query = text.trim().toLowerCase();
   const typing = open && query !== "" && query !== selected?.name.toLowerCase();
@@ -41,6 +47,7 @@ export function ItemPicker({
 
   function choose(index: number) {
     setOpen(false);
+    if (index < 0) return;
     if (index < matches.length) {
       setText(matches[index].name);
       onPick(matches[index]);
@@ -55,7 +62,7 @@ export function ItemPicker({
         role="combobox"
         aria-label={label}
         aria-expanded={open && count > 0}
-        aria-controls={`${id}-list`}
+        aria-controls={open && count > 0 ? `${id}-list` : undefined}
         aria-activedescendant={open && count > 0 ? `${id}-${active}` : undefined}
         aria-autocomplete="list"
         autoComplete="off"
@@ -70,18 +77,19 @@ export function ItemPicker({
         }}
         onFocus={(e) => {
           setOpen(true);
+          setActive(-1);
           e.target.select();
         }}
         onBlur={() => {
           setOpen(false);
-          setText(selected?.name ?? text);
+          setText(selected?.name ?? ""); // typed but not chosen: it is not in the recipe, so don't show it
         }}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             setOpen(true);
-            setActive((a) => (count ? (a + (e.key === "ArrowDown" ? 1 : count - 1)) % count : 0));
-          } else if (e.key === "Enter" && open && count > 0) {
+            setActive((a) => (!count ? -1 : e.key === "ArrowDown" ? (a + 1) % count : a <= 0 ? count - 1 : a - 1));
+          } else if (e.key === "Enter" && open && count > 0 && active >= 0) {
             e.preventDefault();
             choose(Math.min(active, count - 1));
           } else if (e.key === "Escape" && open) {

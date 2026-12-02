@@ -27,7 +27,9 @@ async function inEveryLook(page: Page, check: () => Promise<void>) {
 test("amounts typed in kg, lb or litres become the stored unit, with a hint", () => {
   expect(typedToBase("2", "kg", "g")).toBe(2000);
   expect(typedToBase("0,5", "L", "ml")).toBe(500); // a decimal comma
-  expect(typedToBase("1", "lb", "g")).toBe(453.6);
+  expect(typedToBase("1", "lb", "g")).toBe(453.5924);
+  expect(typedToBase("0.25", "each", "each")).toBe(0.25); // a quarter portion is not rounded to 0.3
+  expect(typedToBase("0.04", "g", "g")).toBe(0.04); // a pinch of saffron
   expect(typedToBase("", "g", "g")).toBeNull();
   expect(typedToBase("abc", "g", "g")).toBeNull();
   expect(typedToBase("2", "kg", "ml")).toBeNull(); // weight is not volume
@@ -35,6 +37,7 @@ test("amounts typed in kg, lb or litres become the stored unit, with a hint", ()
   expect(conversionHint("250", "g", "g")).toBeNull();
   expect(friendly(1500, "g")).toEqual({ text: "1.5", unit: "kg" });
   expect(friendly(250, "g")).toEqual({ text: "250", unit: "g" });
+  expect(friendly(1234.5, "g")).toEqual({ text: "1234.5", unit: "g" }); // not 1.235 kg: re-saving keeps the amount
   expect(friendly(3, "each")).toEqual({ text: "3", unit: "each" });
 });
 
@@ -162,7 +165,11 @@ test.describe.serial("a new restaurant sets itself up from the web", () => {
     // The plate recipe now uses 200 g of gravy: costs through the sub-recipe.
     await page.getByRole("link", { name: "Butter chicken" }).first().click();
     await page.getByRole("button", { name: "Add a line" }).click();
-    await page.getByRole("combobox", { name: "Ingredient 2" }).fill("gravy");
+    const second = page.getByRole("combobox", { name: "Ingredient 2" });
+    await second.fill("Cumi");
+    await second.press("Tab"); // typed but never chosen: the box doesn't pretend it is in the recipe
+    await expect(second).toHaveValue("");
+    await second.fill("gravy");
     await page.getByRole("option", { name: /Makhani gravy/ }).click();
     await page.getByLabel("Amount 2").fill("200");
     await expect(page.getByText(/sub-recipe/).first()).toBeVisible();
