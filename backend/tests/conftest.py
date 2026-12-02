@@ -16,9 +16,19 @@ from app.main import app
 MakeTenant = Callable[[], Awaitable[UUID]]
 
 
+ROLES = ("owner", "manager", "staff")
+
+
+def role_user(tenant_id: UUID, role: str) -> UUID:
+    """The user make_tenant gives every tenant for each role (a stable id, so auth_headers
+    stays a plain function)."""
+    return uuid.uuid5(tenant_id, role)
+
+
 def auth_headers(tenant_id: UUID, role: str = "owner") -> dict[str, str]:
-    """Bearer header for a tenant. Access tokens are stateless, so no user row is needed."""
-    return {"Authorization": f"Bearer {issue_access(uuid.uuid4(), tenant_id, role)}"}
+    """Bearer header for one of make_tenant's members. The API checks the membership on every
+    request, so a tenant that make_tenant did not create gets 401."""
+    return {"Authorization": f"Bearer {issue_access(role_user(tenant_id, role), tenant_id, role)}"}
 
 
 @pytest.fixture
@@ -114,6 +124,16 @@ async def make_tenant(created_tenants: list[UUID]) -> MakeTenant:
             await conn.execute(
                 text("INSERT INTO tenants (id, name) VALUES (:id, 'test')"), {"id": tenant_id}
             )
+            for role in ROLES:
+                user_id = role_user(tenant_id, role)
+                await conn.execute(
+                    text("INSERT INTO users (id, email, password_hash) VALUES (:u, :e, 'x')"),
+                    {"u": user_id, "e": f"{role}-{tenant_id}@test.invalid"},
+                )
+                await conn.execute(
+                    text("INSERT INTO memberships (tenant_id, user_id, role) VALUES (:t, :u, :r)"),
+                    {"t": tenant_id, "u": user_id, "r": role},
+                )
         created_tenants.append(tenant_id)
         return tenant_id
 
@@ -139,3 +159,9 @@ async def add_user(
         )
     await owner.dispose()
     return user_id
+
+
+async def member_headers(tenant_id: UUID, role: str) -> dict[str, str]:
+    """Bearer header for a new member of a tenant that make_tenant did not create (sign-up)."""
+    user_id = await add_user(tenant_id, f"{role}-{uuid.uuid4().hex[:8]}@test.invalid", role=role)
+    return {"Authorization": f"Bearer {issue_access(user_id, tenant_id, role)}"}

@@ -1,5 +1,11 @@
-from pydantic import Field
+from typing import Self
+
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Every secret ever published in this repo (compose, .env.example, CI) contains this word.
+# Outside DEV_MODE the API refuses to start with one of them.
+_PUBLIC_SECRET_MARKER = "insecure"
 
 
 class Settings(BaseSettings):
@@ -8,6 +14,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str
+    # Local development and CI only: allows the public dev secrets checked into this repo.
+    # Never set in production.
+    dev_mode: bool = False
     # HS256 signing key for access tokens. RFC 7518 3.2: at least 256 bits.
     jwt_secret: str = Field(min_length=32)
     # S3 API (SeaweedFS locally). Credentials come from the standard AWS_* env vars, read by boto3.
@@ -49,6 +58,17 @@ class Settings(BaseSettings):
     customer_hash_key: str | None = None
     # Firebase service-account key (JSON, raw or base64) for FCM push. Unset = push off.
     fcm_service_account_json: str | None = None
+
+    @model_validator(mode="after")
+    def _no_public_secrets(self) -> Self:
+        if not self.dev_mode and _PUBLIC_SECRET_MARKER in self.jwt_secret:
+            # Anyone who has read this repo could forge an owner token for any restaurant.
+            raise ValueError(
+                "JWT_SECRET is a public development value. Generate one with"
+                ' python -c "import secrets; print(secrets.token_urlsafe(48))"'
+                " (or set DEV_MODE=1 for local development only)."
+            )
+        return self
 
 
 class MigrationSettings(BaseSettings):

@@ -6,10 +6,12 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pytest
 from httpx import AsyncClient
+from pydantic import ValidationError
 
 from app.auth.service import hash_password
-from app.config import settings
-from tests.conftest import MakeTenant, add_user, auth_headers
+from app.auth.tokens import issue_access
+from app.config import Settings, settings
+from tests.conftest import MakeTenant, add_user, auth_headers, role_user
 
 pytestmark = pytest.mark.anyio
 PASSWORD = "correct horse battery staple"
@@ -107,3 +109,43 @@ async def test_logout_revokes_refresh(client: AsyncClient, owner_email: str) -> 
     resp = await client.post("/v1/auth/logout", json={"refresh_token": token})
     assert resp.status_code == 204
     assert await refresh_status(client, token) == 401
+
+
+async def test_access_ends_with_the_membership(
+    client: AsyncClient, make_tenant: MakeTenant
+) -> None:
+    """A still-valid access token is refused once its holder is removed, or once their role
+    changes (they refresh and get the new role)."""
+    tenant = await make_tenant()
+    owner = auth_headers(tenant)
+    manager, staff = auth_headers(tenant, "manager"), auth_headers(tenant, "staff")
+    assert (await client.get("/v1/suppliers", headers=manager)).status_code == 200
+
+    demote = {"role": "staff"}
+    path = f"/v1/auth/members/{role_user(tenant, 'manager')}"
+    assert (await client.patch(path, json=demote, headers=owner)).status_code == 204
+    assert (await client.get("/v1/suppliers", headers=manager)).status_code == 401
+
+    path = f"/v1/auth/members/{role_user(tenant, 'staff')}"
+    assert (await client.delete(path, headers=owner)).status_code == 204
+    resp = await client.get("/v1/stock", headers=staff)
+    assert resp.status_code == 401 and resp.headers["www-authenticate"] == "Bearer"
+
+
+async def test_a_member_of_one_restaurant_cannot_name_another(
+    client: AsyncClient, make_tenant: MakeTenant
+) -> None:
+    """A correctly signed token whose tid is a restaurant the user is not in (the forged-token
+    shape from the security review) is refused."""
+    mine, theirs = await make_tenant(), await make_tenant()
+    token = issue_access(role_user(mine, "owner"), theirs, "owner")
+    resp = await client.get("/v1/suppliers", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 401
+
+
+def test_public_dev_secret_is_refused_outside_dev_mode() -> None:
+    public = "dev-only-insecure-jwt-secret-change-me-0123456789"
+    with pytest.raises(ValidationError, match="public development value"):
+        Settings(database_url="postgresql+asyncpg://x", jwt_secret=public, dev_mode=False)
+    assert Settings(database_url="postgresql+asyncpg://x", jwt_secret=public, dev_mode=True)
+    assert Settings(database_url="postgresql+asyncpg://x", jwt_secret="k" * 48, dev_mode=False)

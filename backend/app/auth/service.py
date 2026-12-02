@@ -302,8 +302,8 @@ async def set_role(session: AsyncSession, caller: UUID, user_id: UUID, role: Rol
 
 
 async def remove_member(session: AsyncSession, caller: UUID, user_id: UUID) -> None:
-    """Their sessions and phones in this restaurant go with them (FK cascade); an access token
-    they already hold lasts until it expires (ACCESS_TTL)."""
+    """Their sessions and phones in this restaurant go with them (FK cascade), and an access
+    token they already hold stops working on its next request (current_claims)."""
     if user_id == caller:
         raise Problem(409, "You can't remove yourself.")
     found = await session.scalar(
@@ -449,23 +449,34 @@ async def accept_invite(token: str, password: str) -> dict[str, Any]:
 # --- Request dependencies ---
 
 
-def current_claims(
+async def current_claims(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> dict[str, Any]:
+    """The token's signature is not enough: the user must still hold that role in that
+    restaurant, so removing a member or changing a role takes effect on their next request.
+    One indexed lookup per request (FastAPI runs this once per request, however many
+    dependencies ask for Claims). A 401 here makes the client refresh, which re-reads the role
+    or, for a removed member, fails because their refresh tokens were deleted with the
+    membership."""
     if credentials is None:
         raise Problem(401, "Missing bearer token.", _UNAUTHORIZED)
     try:
-        return decode_access(credentials.credentials)
-    except jwt.InvalidTokenError:
+        claims = decode_access(credentials.credentials)
+        user_id, tenant_id = UUID(str(claims["sub"])), UUID(str(claims["tid"]))
+    except (jwt.InvalidTokenError, ValueError):
         raise Problem(401, "Invalid or expired token.", _UNAUTHORIZED) from None
+    async with SessionLocal() as session:
+        held = {(m.tenant_id, m.role) for m in await memberships(session, user_id)}
+    if (tenant_id, claims["role"]) not in held:
+        raise Problem(401, "Your access to this restaurant changed. Sign in again.", _UNAUTHORIZED)
+    return claims
 
 
 Claims = Annotated[dict[str, Any], Depends(current_claims)]
 
 
 def require_manager(claims: Claims) -> None:
-    """Owner or manager. The role comes from the access token, so a demotion takes effect
-    within ACCESS_TTL, at the next refresh."""
+    """Owner or manager. current_claims already checked the token's role is the one held now."""
     if claims["role"] not in MANAGERS:
         raise Problem(403, "Only an owner or manager can do this.")
 
