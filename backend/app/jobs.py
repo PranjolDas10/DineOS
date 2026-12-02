@@ -22,15 +22,21 @@ from app.db import SessionLocal, set_tenant
 from app.observability import JOB_SECONDS, JOBS, request_id
 
 Handler = Callable[[AsyncSession, dict[str, Any]], Awaitable[None]]
+GiveUp = Callable[[AsyncSession, dict[str, Any], str], Awaitable[None]]
 _handlers: dict[str, Handler] = {}
+_give_up: dict[str, GiveUp] = {}
 log = logging.getLogger(__name__)
 
 
-def job(kind: str) -> Callable[[Handler], Handler]:
-    """Register a handler: @job("parse_receipt") async def parse(session, payload): ..."""
+def job(kind: str, on_give_up: GiveUp | None = None) -> Callable[[Handler], Handler]:
+    """Register a handler: @job("parse_receipt") async def parse(session, payload): ...
+    on_give_up(session, payload, error) runs after the last attempt fails, in the same
+    transaction that marks the job failed, so the record the job was for can say so."""
 
     def register(fn: Handler) -> Handler:
         _handlers[kind] = fn
+        if on_give_up is not None:
+            _give_up[kind] = on_give_up
         return fn
 
     return register
@@ -90,6 +96,13 @@ async def run_once(kinds: Sequence[str] | None = None) -> UUID | None:
             final = attempts >= row.max_attempts
             outcome = "failed" if final else "retry"
             log.exception("job %s (%s) failed, attempt %d", row.id, row.kind, attempts)
+            error = f"{type(exc).__name__}: {exc}"[:2000]
+            if final and (give_up := _give_up.get(row.kind)):
+                try:  # its own savepoint: the job is marked failed even if the hook fails
+                    async with session.begin_nested():
+                        await give_up(session, json.loads(row.payload), error)
+                except Exception:
+                    log.exception("give-up hook for job %s (%s) failed", row.id, row.kind)
             await session.execute(
                 text(
                     "UPDATE jobs SET attempts = :a, last_error = :e, status = :s,"
@@ -98,7 +111,7 @@ async def run_once(kinds: Sequence[str] | None = None) -> UUID | None:
                 ),
                 {
                     "a": attempts,
-                    "e": f"{type(exc).__name__}: {exc}"[:2000],
+                    "e": error,
                     "s": "failed" if final else "queued",
                     "d": backoff_seconds(attempts),
                     "id": row.id,

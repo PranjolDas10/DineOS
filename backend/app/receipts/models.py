@@ -19,6 +19,7 @@ class Receipt(Versioned):
     input_tokens: Mapped[int | None]
     output_tokens: Mapped[int | None]
     failure_reason: Mapped[str | None]
+    parses: Mapped[int]
 
 
 class ReceiptLine(Entity):

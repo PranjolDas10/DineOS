@@ -83,25 +83,30 @@ async def record_price(
 # --- Stock ---------------------------------------------------------------------------------
 # On hand is computed, never stored: the latest count at or before the moment is the anchor,
 # plus every other movement after it. A count is the physical truth, so a movement from before
-# it that syncs late (an offline phone) is already inside it and is not added twice. The scan
-# per ingredient is bounded by its last count, through stock_movements_ingredient_idx.
+# it that syncs late (an offline phone) is already inside it and is not added twice.
+# The scan per ingredient is bounded by its last count (test_stock_scan_is_bounded): `a.since`
+# is a plain column of its own subquery (OFFSET 0 keeps it from being inlined), so the planner
+# can use it as an index bound on stock_movements_ingredient_idx. Written inline as
+# coalesce(c.occurred_at, ...) it stays a filter under RLS (coalesce is not leakproof) and the
+# scan reads the ingredient's whole history. No count and no movement at all = untracked (NULL).
 _LEVELS = """
 SELECT i.id, i.name, i.base_unit, i.storage_area, i.par_level, i.reorder_point,
     c.occurred_at AS counted_at,
-    CASE WHEN c.occurred_at IS NULL AND NOT EXISTS (
-        SELECT 1 FROM stock_movements m WHERE m.ingredient_id = i.id AND m.occurred_at <= :at
-    ) THEN NULL
-    ELSE coalesce(c.counted_qty, 0) + coalesce((
-        SELECT sum(m.delta) FROM stock_movements m
-        WHERE m.ingredient_id = i.id AND m.kind <> 'count_adjust' AND m.occurred_at <= :at
-            AND (c.occurred_at IS NULL OR m.occurred_at > c.occurred_at)
-    ), 0) END AS on_hand
+    CASE WHEN c.occurred_at IS NULL AND s.moved IS NULL THEN NULL
+    ELSE coalesce(c.counted_qty, 0) + coalesce(s.moved, 0) END AS on_hand
 FROM ingredients i
 LEFT JOIN LATERAL (
     SELECT counted_qty, occurred_at FROM stock_movements
-    WHERE ingredient_id = i.id AND kind = 'count_adjust' AND occurred_at <= :at
+    WHERE tenant_id = i.tenant_id AND ingredient_id = i.id AND kind = 'count_adjust'
+        AND occurred_at <= :at
     ORDER BY occurred_at DESC, id DESC LIMIT 1
 ) c ON true
+CROSS JOIN LATERAL (SELECT coalesce(c.occurred_at, '-infinity'::timestamptz) AS since OFFSET 0) a
+LEFT JOIN LATERAL (
+    SELECT sum(m.delta) AS moved FROM stock_movements m
+    WHERE m.tenant_id = i.tenant_id AND m.ingredient_id = i.id
+        AND m.occurred_at > a.since AND m.occurred_at <= :at AND m.kind <> 'count_adjust'
+) s ON true
 """
 
 

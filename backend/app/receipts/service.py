@@ -24,11 +24,13 @@ WARN_AT = 0.8  # alert the owner once usage crosses this share of either limit
 
 
 async def parse_usage(session: AsyncSession) -> tuple[int, int]:
-    """(receipts registered, tokens used or estimated) this calendar month, for this tenant."""
+    """(parses started: scans plus retries, tokens used or estimated) this calendar month, for
+    this tenant."""
     row = (
         await session.execute(
             text(
-                "SELECT count(*) AS parses, coalesce(sum(CASE WHEN status = 'uploaded' THEN :est"
+                "SELECT coalesce(sum(parses), 0) AS parses,"
+                " coalesce(sum(CASE WHEN status = 'uploaded' THEN :est"
                 " ELSE coalesce(input_tokens, 0) + coalesce(output_tokens, 0) END), 0) AS tokens"
                 " FROM receipts WHERE created_at >= date_trunc('month', now(), 'UTC')"
             ),
@@ -94,7 +96,40 @@ async def create_receipt(session: AsyncSession, tenant_id: str, values: dict[str
     return receipt
 
 
-@jobs.job("parse_receipt")
+# What the owner reads when every attempt failed; the real error stays in jobs.last_error.
+GAVE_UP = "Couldn't reach the receipt reader. Try again in a few minutes."
+
+
+async def _gave_up(session: AsyncSession, payload: dict[str, Any], error: str) -> None:
+    """Last attempt failed (no API key, the model was down for the whole backoff): say so,
+    so the phone and the web stop showing "Reading..." and offer a retry."""
+    receipt = await session.get(Receipt, UUID(payload["receipt_id"]))
+    if receipt is not None and receipt.status == "uploaded":
+        receipt.status, receipt.failure_reason = "failed", GAVE_UP
+        receipt.version += 1
+        receipt.updated_at = datetime.now(UTC)
+
+
+async def retry_receipt(session: AsyncSession, receipt_id: UUID) -> Receipt:
+    """Parse a failed receipt again. Idempotent: a receipt already waiting is left as it is.
+    Counts against the month's budget like a new scan (it is another model call)."""
+    receipt = await crud.get_or_404(session, Receipt, receipt_id)
+    if receipt.status == "uploaded":
+        return receipt
+    if receipt.status != "failed":
+        raise Problem(
+            409, f"This receipt is {receipt.status}; only one that failed can be retried."
+        )
+    await _spend_one_parse(session)
+    receipt.status, receipt.failure_reason = "uploaded", None
+    receipt.parses += 1
+    receipt.version += 1
+    receipt.updated_at = datetime.now(UTC)
+    await jobs.enqueue(session, "parse_receipt", {"receipt_id": str(receipt.id)})
+    return receipt
+
+
+@jobs.job("parse_receipt", on_give_up=_gave_up)
 async def parse_receipt(session: AsyncSession, payload: dict[str, Any]) -> None:
     """Idempotent: re-running replaces this receipt's lines, and the cache makes the rerun free."""
     receipt = await session.get(Receipt, UUID(payload["receipt_id"]))

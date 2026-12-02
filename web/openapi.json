@@ -2971,6 +2971,55 @@
         }
       }
     },
+    "/v1/receipts/{receipt_id}/retry": {
+      "post": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Retry Receipt",
+        "description": "Parse a `failed` receipt again (status back to `uploaded`). A receipt that is already\nwaiting is returned unchanged, so a double tap is harmless; parsed or confirmed is 409.",
+        "operationId": "retry_receipt",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Receipt Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/receipts/{receipt_id}/confirm": {
       "post": {
         "tags": [

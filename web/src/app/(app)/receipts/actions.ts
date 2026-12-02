@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { api, type Schemas } from "@/lib/api";
@@ -25,4 +26,11 @@ export async function confirmReceipt(
   }
   const prices = body.lines.filter((l) => l.ingredient_id).length;
   redirect(`/receipts?saved=${prices}&secs=${Math.round(seconds)}`);
+}
+
+/** Parses a receipt that couldn't be read again. The list shows it as "Reading receipt…" until the job runs. */
+export async function retryReceipt(id: string) {
+  const client = await api(); // re-checks the session: a Server Action is a public endpoint
+  await client.POST("/v1/receipts/{receipt_id}/retry", { params: { path: { receipt_id: id } } });
+  revalidatePath("/receipts");
 }

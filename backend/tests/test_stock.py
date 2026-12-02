@@ -10,8 +10,10 @@ from uuid import UUID
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app import jobs
+from app.config import MigrationSettings
 from app.db import SessionLocal, set_tenant
 from app.inventory import service as inventory
 from app.inventory.service import stock_status
@@ -274,3 +276,48 @@ async def test_sale_usage_follows_the_order(
         await set_tenant(session, tenant_id)
         usage = await inventory.stock_levels(session, [UUID(ing)])
     assert usage[0]["status"] == "ok"
+
+
+def _blocks(plan: dict[str, Any]) -> int:
+    """Shared buffers an EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) plan read, children included."""
+    return int(plan.get("Shared Hit Blocks", 0)) + int(plan.get("Shared Read Blocks", 0))
+
+
+async def test_stock_scan_is_bounded_by_the_last_count(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]]
+) -> None:
+    """Two years of sale usage before the last count must not be read again on every /stock.
+    perf.md measured the unbounded scan at 1.1 s per call on a two-year copy; here the history
+    is 50,000 movements and the read is held to a few index pages."""
+    tenant_id, headers = tenant
+    ing = await ingredient(client, headers)
+    never_counted = await ingredient(client, headers)
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, tenant_id)
+        await session.execute(
+            text(
+                "INSERT INTO stock_movements (ingredient_id, kind, delta, occurred_at)"
+                " SELECT :ing, 'sale_usage', -1,"
+                " CAST(:t0 AS timestamptz) - make_interval(mins => g)"
+                " FROM generate_series(1, 50000) g"
+            ),
+            {"ing": ing, "t0": T0},
+        )
+    await client.post("/v1/stock/counts", json={"counts": [count(ing, 700, 1)]}, headers=headers)
+    batch = [move(ing, "transfer", -5, 2), move(never_counted, "receipt", 300, 2)]
+    await client.post("/v1/stock/movements", json={"movements": batch}, headers=headers)
+    owner = create_async_engine(MigrationSettings().migration_database_url)
+    async with owner.begin() as conn:
+        await conn.execute(text("ANALYZE stock_movements"))
+    await owner.dispose()
+
+    assert await qty(client, headers, ing) == 695  # the count plus what came after it
+    assert await qty(client, headers, never_counted) == 300  # no count: every movement
+
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, tenant_id)
+        explain = "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + inventory._LEVELS
+        sql = explain + " WHERE i.id = ANY(:ids)"
+        params = {"at": datetime.now(UTC), "ids": [UUID(ing)]}
+        plan = (await session.execute(text(sql), params)).scalar_one()[0]["Plan"]
+    assert _blocks(plan) < 100, plan  # the unbounded query read about 700 here

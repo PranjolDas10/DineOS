@@ -62,9 +62,9 @@ class Unreadable(Exception):
 
 
 def fake_enabled() -> bool:
-    """Dev only: no API key AND DEV_FAKE_EXTRACTOR set. A real key always wins, so setting the
-    flag by mistake in production changes nothing."""
-    return settings.dev_fake_extractor and not settings.anthropic_api_key
+    """Dev only: DEV_MODE, no API key AND DEV_FAKE_EXTRACTOR set. Production never sets DEV_MODE
+    (the API refuses the public dev secrets without it), and a real key always wins."""
+    return settings.dev_mode and settings.dev_fake_extractor and not settings.anthropic_api_key
 
 
 def fake_result(model: str) -> Result:

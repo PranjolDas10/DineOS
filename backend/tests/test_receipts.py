@@ -8,7 +8,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
 
-from app import ratelimit, storage
+from app import jobs, ratelimit, storage
 from app.config import settings
 from app.db import SessionLocal, set_tenant
 from app.receipts import extractor, service
@@ -183,15 +183,76 @@ async def test_list_pages_newest_first(
 
 
 @pytest.mark.parametrize(
-    ("key", "flag", "fake"), [("", True, True), ("sk-real", True, False), ("", False, False)]
+    ("dev", "key", "flag", "fake"),
+    [
+        (True, "", True, True),
+        (True, "sk-real", True, False),
+        (True, "", False, False),
+        (False, "", True, False),
+    ],
 )
-def test_fake_extractor_needs_no_key_and_the_flag(
-    monkeypatch: pytest.MonkeyPatch, key: str, flag: bool, fake: bool
+def test_fake_extractor_needs_dev_mode_no_key_and_the_flag(
+    monkeypatch: pytest.MonkeyPatch, dev: bool, key: str, flag: bool, fake: bool
 ) -> None:
-    """A real key or a missing flag must never produce canned data."""
+    """A real key, a missing flag or a production server must never produce canned data."""
+    monkeypatch.setattr(settings, "dev_mode", dev)
     monkeypatch.setattr(settings, "anthropic_api_key", key)
     monkeypatch.setattr(settings, "dev_fake_extractor", flag)
     assert extractor.fake_enabled() is fake
+
+
+async def test_receipt_fails_after_the_last_attempt_and_can_be_retried(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No key / model down: the job gives up and the receipt says so (it used to stay
+    "uploaded" forever). Retry re-queues it; once the model is back it parses."""
+
+    async def down(image: bytes, media_type: str, model: str) -> Result:
+        raise RuntimeError("Could not resolve authentication method")
+
+    monkeypatch.setattr(storage, "get_bytes", lambda key, *_: b"photo")
+    monkeypatch.setattr(extractor, "extract", down)
+    tenant_id, headers = tenant
+    receipt = await register(client, headers, {})
+    url = f"/v1/receipts/{receipt['id']}"
+
+    async def exhaust() -> None:
+        async with SessionLocal() as session, session.begin():
+            await set_tenant(session, tenant_id)
+            await session.execute(text("UPDATE jobs SET max_attempts = 2, run_after = now()"))
+        for _ in range(2):
+            await jobs.run_once(["parse_receipt"])
+            async with SessionLocal() as session, session.begin():
+                await set_tenant(session, tenant_id)
+                await session.execute(text("UPDATE jobs SET run_after = now()"))
+
+    await exhaust()
+    got = (await client.get(url, headers=headers)).json()
+    assert (got["status"], got["failure_reason"]) == ("failed", service.GAVE_UP)
+
+    retried = await client.post(f"{url}/retry", headers=headers)
+    assert retried.status_code == 200 and retried.json()["status"] == "uploaded"
+    again = await client.post(f"{url}/retry", headers=headers)  # double tap: no second job
+    assert again.json()["version"] == retried.json()["version"]
+    async with SessionLocal() as session:
+        await set_tenant(session, tenant_id)
+        queued = await session.scalar(
+            text("SELECT count(*) FROM jobs WHERE kind = 'parse_receipt' AND status = 'queued'")
+        )
+        assert (await service.parse_usage(session))[0] == 2  # the retry is a second model call
+    assert queued == 1
+
+    monkeypatch.setattr(extractor, "extract", lambda *_: _result())
+    await jobs.run_once(["parse_receipt"])
+    assert (await client.get(url, headers=headers)).json()["status"] == "parsed"
+    refused = await client.post(f"{url}/retry", headers=headers)
+    assert refused.status_code == 409
+    staff = await client.post(f"{url}/retry", headers=auth_headers(tenant_id, "staff"))
+    assert staff.status_code == 403
+
+
+async def _result() -> Result:
+    return Result(FAKE, "claude-haiku-5-5", 1200, 300)
 
 
 async def test_dev_fake_extraction_reaches_review(
