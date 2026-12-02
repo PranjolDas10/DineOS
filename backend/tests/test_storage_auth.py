@@ -34,3 +34,17 @@ def test_presigned_urls_still_work(key: str) -> None:
     # Content-Type is signed: the same URL can't store HTML on the storage origin.
     assert httpx.put(url, content=b"x", headers={"Content-Type": "text/html"}).status_code == 403
     assert httpx.get(storage.presign_get(key)).content == b"photo"
+
+
+def test_presigned_put_works_with_what_an_android_phone_sends(key: str) -> None:
+    """OkHttp sends the signed Content-Type, an exact Content-Length, Accept-Encoding and its own
+    User-Agent, and no x-amz-* headers. Photos are megabytes, not a few bytes."""
+    photo = b"\xff\xd8\xff\xe0" + bytes(3 * 1024 * 1024)
+    headers = {
+        "Content-Type": "image/jpeg",
+        "Accept-Encoding": "gzip",
+        "User-Agent": "okhttp/4.12.0",
+    }
+    url = storage.presign_put(key, "image/jpeg")
+    assert httpx.put(url, content=photo, headers=headers).is_success
+    assert storage.get_bytes(key, storage.PHOTO_MAX_BYTES, "image/jpeg") == photo
