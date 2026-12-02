@@ -122,6 +122,9 @@ export default async function StockPage({ searchParams }: PageProps<"/stock">) {
           <p className="max-w-[45ch] text-fg-muted">
             Ingredients appear here once a receipt is checked or a recipe uses them, with what is on hand after each count.
           </p>
+          <Link href="/ingredients/new" className="btn-primary mt-2">
+            Add an ingredient
+          </Link>
         </section>
       ) : (
         <section aria-labelledby="on-hand" className="panel overflow-hidden">

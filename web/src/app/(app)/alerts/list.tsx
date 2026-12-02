@@ -4,6 +4,7 @@ import { useOptimistic, useState } from "react";
 import { ArrowRight, Bell, CircleAlert, BellOff, CheckCheck, ClipboardList, Package, ScanLine, Tags, type LucideIcon } from "lucide-react";
 
 import Link from "@/components/link";
+import { toast } from "@/components/toast";
 import type { Schemas } from "@/lib/api";
 
 import { markAllRead } from "./actions";
@@ -39,7 +40,9 @@ export function AlertsList({ items: loaded }: { items: Schemas["AlertOut"][] }) 
             action={async () => {
               setFailed(false);
               readAll(null);
-              setFailed((await markAllRead()) > 0);
+              const failed = (await markAllRead()) > 0;
+              setFailed(failed);
+              if (!failed) toast(unread === 1 ? "Alert marked read" : `${unread} alerts marked read`);
             }}
           >
             <button type="submit" className="btn-secondary min-h-9 text-sm">

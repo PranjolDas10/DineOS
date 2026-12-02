@@ -5,6 +5,8 @@ import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { CircleAlert } from "lucide-react";
 
+import { toast } from "@/components/toast";
+
 import type { Schemas } from "@/lib/api";
 import { AREAS, type Area, type SaveError } from "@/lib/inventory";
 
@@ -40,11 +42,12 @@ export function IngredientForm({ ingredient, suppliers }: { ingredient: Ingredie
   const lowerThanPar = par !== "" && reorder !== "" && Number(reorder) > Number(par);
   const unitLabel = unit === "each" ? "each" : unit;
 
-  function run(action: () => Promise<SaveError | null>) {
+  function run(action: () => Promise<SaveError | null>, done: string) {
     startTransition(async () => {
       const failed = await action();
-      if (failed) setError(failed);
-      else router.push("/ingredients");
+      if (failed) return setError(failed);
+      toast(done);
+      router.push("/ingredients");
     });
   }
   function save(e: React.FormEvent) {
@@ -56,7 +59,7 @@ export function IngredientForm({ ingredient, suppliers }: { ingredient: Ingredie
       par_level: toNumber(par),
       reorder_point: toNumber(reorder),
     };
-    run(() => (ingredient ? updateIngredient(ingredient.id, ingredient.version, fields) : createIngredient({ ...fields, base_unit: unit })));
+    run(() => (ingredient ? updateIngredient(ingredient.id, ingredient.version, fields) : createIngredient({ ...fields, base_unit: unit })), ingredient ? "Ingredient saved" : `${fields.name} added`);
   }
 
   return (
@@ -161,7 +164,7 @@ export function IngredientForm({ ingredient, suppliers }: { ingredient: Ingredie
           <button
             type="button"
             disabled={pending}
-            onClick={() => (archived || confirmArchive ? run(() => updateIngredient(ingredient.id, ingredient.version, { archived: !archived })) : setConfirmArchive(true))}
+            onClick={() => (archived || confirmArchive ? run(() => updateIngredient(ingredient.id, ingredient.version, { archived: !archived }), archived ? "Ingredient restored" : "Ingredient archived") : setConfirmArchive(true))}
             className={`min-h-10 cursor-pointer rounded-md px-3 font-medium transition-colors ${archived ? "text-fg hover:bg-surface-sunken" : "text-danger hover:bg-danger-bg"}`}
           >
             {archived ? "Restore" : confirmArchive ? "Yes, archive it" : "Archive"}

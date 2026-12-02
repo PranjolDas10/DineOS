@@ -209,7 +209,8 @@ export function Review({
           </section>
         )}
 
-        <div className="sticky bottom-0 grid gap-3 border-t border-line bg-bg py-4">
+        {/* Above the phone tab bar (56 px + hairline + home indicator); flush to the bottom on a laptop. */}
+        <div className="sticky bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] grid gap-3 border-t border-line bg-bg py-4 lg:bottom-0">
           {error && (
             <p role="alert" className="flex gap-2 rounded-md bg-danger-bg p-3 text-danger">
               <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0" />

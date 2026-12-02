@@ -3,6 +3,7 @@
 import { useOptimistic, useState, useTransition } from "react";
 import { CircleAlert, Plus } from "lucide-react";
 
+import { toast } from "@/components/toast";
 import type { Schemas } from "@/lib/api";
 import { moneyWhole } from "@/lib/format";
 import { dayLabel, zoned } from "@/lib/time";
@@ -53,7 +54,8 @@ export function WeekGrid({
           : change.kind === "move"
             ? await moveShift(change.shift.id, change.shift.version, change.times)
             : await createShift(change.staff.id, change.times);
-      if (message) setFailure(`${change.kind === "delete" ? "Didn't delete" : "Didn't save"} ${change.staff.name}'s shift: ${message}`);
+      if (!message) return toast(change.kind === "delete" ? "Shift deleted" : change.kind === "move" ? "Shift saved" : "Shift added");
+      setFailure(`${change.kind === "delete" ? "Didn't delete" : "Didn't save"} ${change.staff.name}'s shift: ${message}`);
     });
   }
 

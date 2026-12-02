@@ -1,16 +1,17 @@
 import { LogOut } from "lucide-react";
 
 import { Mark } from "@/components/mark";
+import { Toaster } from "@/components/toast";
 import { api, me as whoAmI } from "@/lib/api";
 
 import { logout } from "../actions";
 import { CommandMenu } from "./command-menu";
-import { AlertsBell, Nav } from "./nav";
+import { AlertsBell, Nav, TabBar } from "./nav";
 import { RestaurantSwitcher } from "./restaurant-switcher";
 import { ThemeToggle } from "./theme-toggle";
 
 // Sidebar at laptop width (owner at night). On a phone: a slim top bar and a bottom tab bar in
-// thumb reach; sign out and the theme live in the command menu there. Pages sit on the gray
+// thumb reach; its More sheet holds every other page, the theme and sign out. Pages sit on the gray
 // canvas and put their content in white panels.
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const [me, unread] = await Promise.all([
@@ -36,10 +37,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <CommandMenu role={me.role} current={me.tenant_id} restaurants={me.memberships} />
         </div>
         <AlertsBell unread={unread} />
-        <nav
-          aria-label="Main"
-          className="fixed inset-x-0 bottom-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:static lg:min-h-0 lg:overflow-y-auto lg:border-0 lg:bg-transparent lg:pb-0"
-        >
+        <nav aria-label="Main" className="hidden lg:block lg:min-h-0 lg:overflow-y-auto">
           <Nav role={me.role} counts={{ "/alerts": unread }} />
         </nav>
         <div className="hidden lg:mt-auto lg:grid lg:grid-cols-[minmax(0,1fr)] lg:gap-3 lg:border-t lg:border-line lg:pt-3">
@@ -58,6 +56,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
         </div>
       </header>
+      <TabBar role={me.role} logout={logout} theme={<ThemeToggle />} />
+      <Toaster />
       <main id="main" className="min-w-0 px-4 pt-6 pb-24 sm:px-8 lg:px-10 lg:py-8">
         {children}
       </main>

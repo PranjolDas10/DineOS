@@ -53,7 +53,11 @@ export default async function DishPage({ params }: PageProps<"/menu/[id]">) {
         </Link>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold">{dish.name}</h1>
-          {kind && <span className="badge border border-line text-fg">{KINDS[kind].title.replace(/s$/, "")}</span>}
+          {kind && (
+            <span title={`${KINDS[kind].title.replace(/s$/, "")}: ${KINDS[kind].rule.toLowerCase()}`} className="badge border border-line text-fg">
+              {KINDS[kind].rule}
+            </span>
+          )}
           {category && <span className="text-fg-muted">{category}</span>}
           <span className="flex-1" />
           {recipeId && (
