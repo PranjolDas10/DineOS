@@ -39,7 +39,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <AlertsBell unread={unread} />
         <nav
           aria-label="Main"
-          className="fixed inset-x-0 bottom-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:static lg:border-0 lg:bg-transparent lg:pb-0"
+          className="fixed inset-x-0 bottom-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:static lg:min-h-0 lg:overflow-y-auto lg:border-0 lg:bg-transparent lg:pb-0"
         >
           <Nav role={me.role} counts={{ "/alerts": unread }} />
         </nav>
