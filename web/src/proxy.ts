@@ -12,7 +12,9 @@ function refreshOnce(token: string): Promise<Tokens | null> {
   if (!pending) {
     pending = authRequest("refresh", { refresh_token: token }).then((r) => (r.ok ? r.json() : null));
     inflight.set(token, pending);
-    setTimeout(() => inflight.delete(token), 30_000);
+    // Long enough for one page's parallel prefetches; short, because while it is cached a
+    // copied old refresh cookie gets the new pair instead of tripping reuse detection.
+    setTimeout(() => inflight.delete(token), 5_000);
   }
   return pending;
 }

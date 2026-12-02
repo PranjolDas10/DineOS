@@ -8,6 +8,8 @@ x-backend-env: &backend-env
   # infra/.env (DEV_MODE=1 lets the API accept its dev value); production generates its own.
   JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in infra/.env (see infra/.env.example)}
   DEV_MODE: ${DEV_MODE:-0}
+  # Required outside DEV_MODE: the keyed hash that stores customer phones and platform ids.
+  CUSTOMER_HASH_KEY: ${CUSTOMER_HASH_KEY:-}
   S3_ENDPOINT_URL: http://seaweedfs:8333
   S3_PUBLIC_ENDPOINT_URL: http://localhost:8333
   # Origins whose browsers may PUT straight to storage (CSV upload). Production: the dashboard URL.
@@ -17,9 +19,9 @@ x-backend-env: &backend-env
   AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in infra/.env (see infra/.env.example)}
   AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in infra/.env (see infra/.env.example)}
   AWS_DEFAULT_REGION: us-east-1
-  REDIS_URL: redis://redis:6379/0
+  REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in infra/.env}@redis:6379/0
   # Celery broker for order ingestion: its own database, so flushing the cache keeps the queue.
-  CELERY_BROKER_URL: redis://redis:6379/1
+  CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in infra/.env}@redis:6379/1
 
 services:
   postgres:
@@ -42,6 +44,8 @@ services:
   # Rate-limit buckets (and later cache). Nothing persistent: no volume.
   redis:
     image: redis:7-alpine
+    # The live order feed, the Celery broker and the rate-limit buckets: password required.
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}"]
     ports:
       - "127.0.0.1:6379:6379"
 

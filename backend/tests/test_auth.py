@@ -160,5 +160,14 @@ def test_public_dev_secret_is_refused_outside_dev_mode() -> None:
         database_url="postgresql+asyncpg://x",
         jwt_secret=secret,
         aws_secret_access_key=secret,
+        bff_shared_secret=secret,
+        customer_hash_key=secret,
         dev_mode=False,
     )
+    with pytest.raises(ValidationError, match="CUSTOMER_HASH_KEY"):  # required in production
+        Settings(
+            database_url="postgresql+asyncpg://x",
+            jwt_secret=secret,
+            aws_secret_access_key=secret,
+            dev_mode=False,
+        )

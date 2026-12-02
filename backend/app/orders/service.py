@@ -17,6 +17,7 @@ Four layers make re-imports, retries and redeliveries harmless:
 import asyncio
 import hashlib
 import json
+import re
 import uuid
 from collections import Counter
 from datetime import datetime
@@ -49,7 +50,8 @@ async def create_import(
 ) -> SalesImport:
     if values["source"] not in parsing.PROFILES:
         raise Problem(422, f"Unknown source; supported: {', '.join(parsing.PROFILES)}.")
-    if not values["object_key"].startswith(f"{tenant_id}/imports/"):
+    shape = rf"{re.escape(tenant_id)}/imports/[0-9a-f-]{{36}}\.csv"
+    if not re.fullmatch(shape, values["object_key"]):
         raise Problem(422, "object_key must come from POST /v1/imports/upload-url.")
     if "id" in values and (existing := await session.get(SalesImport, values["id"])):
         return existing  # retried request: don't import twice

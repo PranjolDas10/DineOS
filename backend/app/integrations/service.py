@@ -176,9 +176,13 @@ async def receive_pickup(tenant_id: UUID, body: bytes, signature: str | None) ->
                 {"p": pickup.SOURCE, "s": str(tenant_id)},
             )
         ).one_or_none()
-        if found is None or not found.secret:
-            raise Problem(404, "Pickup orders are not connected for this restaurant.")
-        if not uber_eats.verify_signature(body, signature, found.secret):  # same HMAC scheme
+        # One answer for "not connected" and "bad signature", so the endpoint doesn't reveal
+        # which restaurants have pickup turned on.
+        if (
+            found is None
+            or not found.secret
+            or not uber_eats.verify_signature(body, signature, found.secret)  # same HMAC
+        ):
             raise Problem(401, "Invalid webhook signature.")
         order = pickup.parse(body)
         await set_tenant(session, found.tenant_id)
