@@ -3,7 +3,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -86,6 +86,52 @@ async def recipe_cost(session: AsyncSession, recipe_id: UUID) -> dict[str, Any]:
     }
 
 
+def _loops_back(graph: Mapping[UUID, Sequence[Line]], start: UUID) -> bool:
+    """Does any sub-recipe path from `start` lead back to it?"""
+    seen: set[UUID] = set()
+    stack = [line.sub_recipe_id for line in graph[start] if line.sub_recipe_id]
+    while stack:
+        node = stack.pop()
+        if node == start:
+            return True
+        if node not in seen:
+            seen.add(node)
+            stack += [line.sub_recipe_id for line in graph.get(node, ()) if line.sub_recipe_id]
+    return False
+
+
+async def preview_cost(
+    session: AsyncSession, recipe_id: UUID | None, yield_qty: Decimal, lines: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Cost a recipe that is still being typed, with the real prices and the real graph, so the
+    editor shows the number the saved recipe will have. Nothing is written."""
+    yields, graph = await _graph(session)
+    draft = recipe_id or uuid4()  # never stored
+    parsed = [Line(x["ingredient_id"], x["sub_recipe_id"], x["qty"]) for x in lines]
+    if any((x.ingredient_id is None) == (x.sub_recipe_id is None) for x in parsed):
+        raise Problem(422, "Each line needs exactly one ingredient or recipe.")
+    if any(x.sub_recipe_id is not None and x.sub_recipe_id not in yields for x in parsed):
+        raise Problem(404, "A recipe in this list doesn't exist.")
+    yields[draft], graph[draft] = yield_qty, parsed
+    if _loops_back(graph, draft):  # same sentence as the recipe_lines_no_cycle trigger
+        raise Problem(409, "A recipe can't use itself, directly or through sub-recipes.")
+    unit_costs = await inventory.latest_unit_costs(session)
+    costs = cost_recipes(yields, graph, unit_costs)
+    line_costs = [
+        cents(None if (u := line_unit_cost(x, unit_costs, costs)) is None else x.qty * u)
+        for x in parsed
+    ]
+    cost = costs[draft]
+    return {
+        "total_cents": cents(cost.total),
+        "per_unit_cents": None
+        if cost.per_unit is None
+        else cost.per_unit.quantize(Decimal("0.0001")),
+        "unpriced_ingredient_ids": sorted(cost.unpriced),
+        "line_costs": line_costs,
+    }
+
+
 async def food_cost_report(session: AsyncSession) -> list[dict[str, Any]]:
     """Every menu item with cost, margin and food cost %. Unknown cost stays null, never 0."""
     # ponytail: unpaginated; a menu is ~100 items. Cursor-paginate if that stops being true.
@@ -100,6 +146,7 @@ async def food_cost_report(session: AsyncSession) -> list[dict[str, Any]]:
             {
                 "menu_item_id": item.id,
                 "name": item.name,
+                "category": item.category,
                 "recipe_id": item.recipe_id,
                 "price_cents": item.price_cents,
                 "cost_cents": cost_cents,

@@ -6,6 +6,7 @@ import { api, must } from "@/lib/api";
 import { money, quantity } from "@/lib/format";
 import { perUnit } from "@/lib/inventory";
 import { IngredientForm } from "../ingredient-form";
+import { PriceForm } from "../price-form";
 
 export const metadata: Metadata = { title: "Ingredient" };
 
@@ -45,14 +46,14 @@ export default async function IngredientPage({ params }: PageProps<"/ingredients
             Price history
           </h2>
           <p className="text-sm text-fg-muted">
-            Added when a receipt is checked.{" "}
+            Added when a receipt is checked, or when you record one below.{" "}
             <Link href="/receipts" className="link">
               Open receipts
             </Link>
           </p>
         </div>
         {history.length === 0 ? (
-          <p className="p-8 text-center text-fg-muted">No prices yet. Check a receipt that lists this ingredient and its price lands here.</p>
+          <p className="p-8 text-center text-fg-muted">No price yet, so dishes using {ingredient.name} can&apos;t show a cost. Record one below, or check a receipt that lists it.</p>
         ) : (
           <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Price table">
             <table className="data-table">
@@ -81,6 +82,7 @@ export default async function IngredientPage({ params }: PageProps<"/ingredients
         )}
         {history.length > SHOWN && <p className="border-t border-line px-5 py-3 text-sm text-fg-muted">Showing the latest {SHOWN} of {history.length} prices.</p>}
       </section>
+      {!ingredient.archived_at && <PriceForm ingredient={ingredient} suppliers={pickable} />}
     </div>
   );
 }

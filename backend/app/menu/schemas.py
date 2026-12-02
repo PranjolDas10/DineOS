@@ -9,6 +9,7 @@ from app.units import BaseUnit
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Qty = Annotated[Decimal, Field(gt=0)]
+Category = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 
 
 class RecipeCreate(BaseModel):
@@ -50,6 +51,24 @@ class LineOut(BaseModel):
     qty: Decimal
 
 
+class RecipePreviewIn(BaseModel):
+    """A recipe as typed, not yet saved. recipe_id = the saved recipe it would replace (so a
+    sub-recipe loop through it is caught); omit for a new one."""
+
+    recipe_id: UUID | None = None
+    yield_qty: Qty
+    lines: Annotated[list[LineIn], Field(max_length=200)]
+
+
+class RecipePreviewOut(BaseModel):
+    """Null means unknown (an ingredient has no price yet). line_costs lines up with the input."""
+
+    total_cents: int | None
+    per_unit_cents: Decimal | None
+    unpriced_ingredient_ids: list[UUID]
+    line_costs: list[int | None]
+
+
 class Lines[T](BaseModel):
     lines: Annotated[list[T], Field(max_length=200)]
 
@@ -60,6 +79,7 @@ class MenuItemCreate(BaseModel):
     price_cents: Annotated[int, Field(ge=0)]
     recipe_id: UUID | None = None
     portion_qty: Qty = Decimal(1)
+    category: Category | None = None
 
 
 class MenuItemUpdate(BaseModel):
@@ -67,6 +87,7 @@ class MenuItemUpdate(BaseModel):
     price_cents: Annotated[int, Field(ge=0)] | None = None
     recipe_id: UUID | None = None
     portion_qty: Qty | None = None
+    category: Category | None = None
 
 
 class MenuItemOut(BaseModel):
@@ -76,6 +97,7 @@ class MenuItemOut(BaseModel):
     price_cents: int
     recipe_id: UUID | None
     portion_qty: Decimal
+    category: str | None
     version: int
     created_at: datetime
     updated_at: datetime
@@ -102,6 +124,7 @@ class RecipeCostOut(BaseModel):
 class FoodCostItem(BaseModel):
     menu_item_id: UUID
     name: str
+    category: str | None
     recipe_id: UUID | None
     price_cents: int
     cost_cents: int | None

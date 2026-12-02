@@ -26,7 +26,8 @@ async def verify(integration_id: UUID) -> str:
                 text(
                     "UPDATE integrations SET status = 'verified', expires_at = NULL,"
                     " version = version + 1, updated_at = now()"
-                    " WHERE id = :i AND status = 'pending' RETURNING external_store_id"
+                    " WHERE id = :i AND status = 'pending' AND expires_at > now()"
+                    " RETURNING external_store_id"
                 ),
                 {"i": integration_id},
             )
@@ -34,7 +35,7 @@ async def verify(integration_id: UUID) -> str:
         return "Another restaurant already has this store verified; nothing changed."
     finally:
         await engine.dispose()
-    return f"Verified store {store}." if store else "No pending claim with that id."
+    return f"Verified store {store}." if store else "No live pending claim with that id."
 
 
 def main() -> None:

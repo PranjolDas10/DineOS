@@ -65,6 +65,8 @@ _CONSTRAINT_STATUS = {
         409,
         "An ingredient with this name already exists. It may be archived.",
     ),
+    "menu_items_name_key": (409, "A dish with this name already exists."),
+    "recipes_name_key": (409, "A recipe with this name already exists."),
     "shifts_no_overlap": (409, "This person already has a shift that overlaps this time."),
     # Two sign-ups with one new email at the same moment: the second loses the unique index.
     "users_email_key": (409, "An account with this email already exists. Sign in instead."),
