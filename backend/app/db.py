@@ -9,7 +9,11 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.config import settings
 
-engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+# JIT off: it pays off for long analytic queries, but here it fires when the planner overestimates
+# one tenant's rows (statistics are global) and spends 100-300 ms compiling a 10 ms query.
+engine = create_async_engine(
+    settings.database_url, pool_pre_ping=True, connect_args={"server_settings": {"jit": "off"}}
+)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 

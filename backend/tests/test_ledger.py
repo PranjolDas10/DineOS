@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import MigrationSettings
 from app.db import SessionLocal, set_tenant
+from app.ledger import rollup
 from app.ledger import service as ledger
 from app.ledger.posting import Entry, allocate, reversal_entries, sale_entries
 from app.orders import service as orders
@@ -276,3 +277,24 @@ async def test_profit_by_channel_and_dish_with_a_correction(
         )
     assert kinds == ["sale", "reversal", "sale"]  # each version posted once, despite double runs
     assert tips == -300  # the books net to the latest version
+
+    # The daily rollup the reports read matches the books, and a rebuild changes nothing.
+    rolled_up = (
+        "SELECT business_date, channel, account, menu_item_id, amount_cents FROM ledger_daily"
+        " WHERE amount_cents <> 0 ORDER BY 1, 2, 3, 4"
+    )
+    from_books = (
+        "SELECT t.business_date, e.channel, e.account, e.menu_item_id, sum(e.amount_cents)"
+        " FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.transaction_id"
+        " GROUP BY 1, 2, 3, 4 HAVING sum(e.amount_cents) <> 0 ORDER BY 1, 2, 3, 4"
+    )
+
+    async def read(sql: str) -> list[Any]:
+        async with SessionLocal() as session:
+            await set_tenant(session, tenant)
+            return [tuple(r) for r in await session.execute(text(sql))]
+
+    books = await read(from_books)
+    assert books and await read(rolled_up) == books
+    await rollup.rebuild()
+    assert await read(rolled_up) == books

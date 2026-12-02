@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.middleware.gzip import GZipMiddleware
 
 from app.alerts.router import router as alerts_router
 from app.api import install_problem_handlers
@@ -50,6 +51,9 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.dev_mode else None,
 )
 install_problem_handlers(app)
+# Gzip bodies of 1 KB and up (lists and reports shrink 6 to 9 times; Android's OkHttp asks for
+# it by default). Starlette skips text/event-stream, so the live order feed is never buffered.
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(RequestContext)
 app.add_middleware(BodyLimit)  # outermost: refuse before anything reads the body
 app.include_router(auth_router)

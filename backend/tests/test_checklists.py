@@ -6,7 +6,9 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
+import jwt
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
@@ -52,9 +54,18 @@ async def as_tenant(tenant_id: UUID) -> AsyncIterator[AsyncSession]:
 
 
 async def today(client: AsyncClient, h: dict[str, str], day: str = TUESDAY) -> Any:
+    """The day's job (what runs at local midnight), then the read."""
+    tid = UUID(jwt.decode(h["Authorization"][7:], options={"verify_signature": False})["tid"])
+    async with as_tenant(tid) as session:
+        await service.checklist_day(session, {"date": day})
     resp = await client.get("/v1/checklists/today", params={"day": day}, headers=h)
     assert resp.status_code == 200, resp.text
     return resp.json()
+
+
+async def history_on(client: AsyncClient, h: dict[str, str], day: str) -> list[Any]:
+    runs = (await client.get("/v1/checklists/runs", headers=h)).json()["items"]
+    return [r for r in runs if r["business_date"] == day]
 
 
 async def make_template(client: AsyncClient, h: dict[str, str], **overrides: Any) -> Any:
@@ -86,7 +97,31 @@ async def test_runs_are_created_once_with_an_overdue_job(
         )
         chain = await session.scalar(text("SELECT count(*) FROM jobs WHERE kind = 'checklist_day'"))
     assert overdue == datetime(2026, 10, 21, 3, 30, tzinfo=UTC)
-    assert chain == 2  # today + tomorrow, despite three calls that seed the chain
+    # Real today + tomorrow (template created), Oct 21 (Oct 20's job ran twice: one next day).
+    assert chain == 3
+
+
+async def test_reading_today_writes_nothing(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]]
+) -> None:
+    """Phones and open web tabs poll /today; a read must not create runs or queue jobs."""
+    tenant_id, h = tenant
+    await make_template(client, h)
+
+    async def counts() -> tuple[int, int]:
+        async with as_tenant(tenant_id) as session:
+            runs = await session.scalar(text("SELECT count(*) FROM checklist_runs"))
+            queued = await session.scalar(text("SELECT count(*) FROM jobs"))
+        return int(runs or 0), int(queued or 0)
+
+    before = await counts()
+    for day in (None, "2026-10-19"):
+        resp = await client.get(
+            "/v1/checklists/today", params={"day": day} if day else {}, headers=h
+        )
+        assert resp.status_code == 200
+    assert await counts() == before
+    assert before[0] == 1  # creating the template made today's run at once
 
 
 async def test_templates_only_run_on_their_weekdays(
@@ -263,10 +298,10 @@ async def test_photo_proof_attaches_after_the_check_syncs(
 
     # History shows the proof. Unchecking hides it, and a later re-check needs its own photo:
     # an older check's photo is never shown as proof for a newer one.
-    [past] = (await client.get("/v1/checklists/runs", headers=h)).json()["items"]
+    [past] = await history_on(client, h, TUESDAY)
     assert key in past["items"][0]["photo_url"]
     await client.post(url, json={"checks": [op(fryer, "2026-10-21T03:05Z", False)]}, headers=h)
-    [past] = (await client.get("/v1/checklists/runs", headers=h)).json()["items"]
+    [past] = await history_on(client, h, TUESDAY)
     assert past["items"][0]["photo_url"] is None
     recheck = op(fryer, "2026-10-21T03:10Z")
     resp = await client.post(url, json={"checks": [recheck]}, headers=h)
@@ -284,14 +319,16 @@ async def test_history_pages_most_recent_day_first(
     await make_template(client, h)
     for day in ("2026-10-19", "2026-10-21", "2026-10-20"):
         await today(client, h, day)
+    # Creating the template also made the real today's run, the most recent of all.
+    real_today = str(datetime.now(ZoneInfo("America/New_York")).date())
     page = (await client.get("/v1/checklists/runs", params={"limit": 2}, headers=h)).json()
-    assert [r["business_date"] for r in page["items"]] == ["2026-10-21", "2026-10-20"]
+    assert [r["business_date"] for r in page["items"]] == [real_today, "2026-10-21"]
     rest = (
         await client.get(
             "/v1/checklists/runs", params={"limit": 2, "cursor": page["next_cursor"]}, headers=h
         )
     ).json()
-    assert [r["business_date"] for r in rest["items"]] == ["2026-10-19"]
+    assert [r["business_date"] for r in rest["items"]] == ["2026-10-20", "2026-10-19"]
     assert rest["next_cursor"] is None
 
 

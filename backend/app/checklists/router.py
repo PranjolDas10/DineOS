@@ -103,7 +103,7 @@ def _values(body: TemplateCreate | TemplateUpdate, exclude_unset: bool) -> dict[
 @router.post("/templates", status_code=201, response_model=TemplateOut, dependencies=[Managers])
 async def create_template(body: TemplateCreate, session: TenantSession, response: Response) -> Any:
     row = await crud.create(session, Template, _values(body, exclude_unset=False))
-    await service.ensure_schedule(session, await service.local_today(session))
+    await service.refresh_today(session)
     response.headers["ETag"] = etag(row.version)
     return row
 
@@ -126,17 +126,16 @@ async def update_template(
     """Changes apply from the next run; today's run keeps the items it started with."""
     values = _values(body, exclude_unset=True)
     row = await crud.update_versioned(session, Template, template_id, version, values)
+    await service.refresh_today(session)  # e.g. switched on, or today added to its days
     response.headers["ETag"] = etag(row.version)
     return row
 
 
 @router.get("/today", response_model=Today)
 async def today(session: TenantSession, day: date | None = None) -> Any:
-    """Runs for a business day (default: today, restaurant time). Creates them if the daily
-    job hasn't yet, and re-seeds the daily job chain if it ever broke."""
+    """Runs for a business day (default: today, restaurant time). Read-only: the daily job
+    creates the runs at local midnight, and template writes create today's at once."""
     business_day = day or await service.local_today(session)
-    await service.materialize(session, business_day)
-    await service.ensure_schedule(session, await service.local_today(session))
     return {"date": business_day, "runs": await service.runs_for(session, business_day)}
 
 

@@ -45,3 +45,11 @@ async def test_readyz_db_down(client: AsyncClient) -> None:
         app.dependency_overrides.clear()
     assert resp.status_code == 503
     assert resp.json() == {"status": "unavailable"}
+
+
+async def test_large_responses_are_gzipped(client: AsyncClient) -> None:
+    """Bodies of 1 KB and up are compressed when the client asks; small ones are not."""
+    big = await client.get("/openapi.json", headers={"Accept-Encoding": "gzip"})
+    assert big.headers["content-encoding"] == "gzip"
+    small = await client.get("/healthz", headers={"Accept-Encoding": "gzip"})
+    assert "content-encoding" not in small.headers

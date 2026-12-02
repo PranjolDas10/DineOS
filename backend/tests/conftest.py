@@ -69,6 +69,7 @@ async def created_tenants(_dispose_pool: None) -> AsyncIterator[list[UUID]]:
             "stock_movements",
             "webhook_deliveries",
             "integrations",
+            "ledger_daily",
             "ledger_entries",
             "ledger_transactions",
             "channel_fees",
