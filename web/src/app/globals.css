@@ -71,6 +71,10 @@
 @layer components {
   /* The one container: a white panel with a hairline, on the gray page. */
   .panel {
+    /* Holds its absolutely positioned children (sr-only text in wide tables, chart marks), so an
+       overflow-x panel scrolls them instead of letting them widen the page. The old entrance
+       animation's transform did this by accident. */
+    position: relative;
     border: 1px solid var(--line);
     border-radius: var(--radius-lg);
     background: var(--surface);
