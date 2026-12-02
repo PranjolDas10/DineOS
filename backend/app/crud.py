@@ -27,8 +27,8 @@ async def create[M: Entity](session: AsyncSession, model: type[M], values: dict[
             row = (await session.scalars(stmt)).one_or_none()
     except IntegrityError as exc:
         name = getattr(model, "name", None)
-        if name is None or "name" not in values:
-            raise
+        if name is None or "name" not in values or getattr(exc.orig, "sqlstate", None) != "23505":
+            raise  # not a unique violation: a same-named row says nothing about this failure
         same = await session.scalar(
             select(model.id).where(func.lower(name) == str(values["name"]).lower())
         )

@@ -276,25 +276,29 @@ async def record_counts(
             {"i": ingredient_id},
         )
     known = set(await session.scalars(select(StockMovement.id).where(StockMovement.id.in_(ids))))
-    rows = []
-    for c in counts:
+    # In time order, each stored before the next is computed: two counts of one item in one
+    # batch (an offline phone flushing its queue) chain instead of both using the old on-hand.
+    for c in sorted(counts, key=lambda c: c["counted_at"]):
         if c["id"] in known:
             continue
+        known.add(c["id"])
         level = await stock_levels(session, [c["ingredient_id"]], at=c["counted_at"])
         if not level:
             raise Problem(422, "Unknown ingredient.")
-        rows.append(
-            {
-                "id": c["id"],
-                "ingredient_id": c["ingredient_id"],
-                "kind": "count_adjust",
-                "counted_qty": c["counted_qty"],
-                "delta": c["counted_qty"] - (level[0]["on_hand"] or 0),
-                "occurred_at": c["counted_at"],
-                "note": c.get("note"),
-            }
+        await _insert_movements(
+            session,
+            [
+                {
+                    "id": c["id"],
+                    "ingredient_id": c["ingredient_id"],
+                    "kind": "count_adjust",
+                    "counted_qty": c["counted_qty"],
+                    "delta": c["counted_qty"] - (level[0]["on_hand"] or 0),
+                    "occurred_at": c["counted_at"],
+                    "note": c.get("note"),
+                }
+            ],
         )
-    await _insert_movements(session, rows)
     stmt = select(StockMovement).where(StockMovement.id.in_(ids))
     stored = {m.id: m for m in await session.scalars(stmt)}
     if len(stored) != len(set(ids)):

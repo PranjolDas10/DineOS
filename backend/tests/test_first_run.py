@@ -167,6 +167,23 @@ async def test_two_people_counting_one_item_dont_double_it(
         assert Decimal(row["on_hand"]) == 5000
 
 
+async def test_two_counts_of_one_item_in_one_batch_chain(
+    client: AsyncClient, make_tenant: MakeTenant
+) -> None:
+    h = auth_headers(await make_tenant())
+    oil = (
+        await client.post("/v1/ingredients", json={"name": "Oil", "base_unit": "ml"}, headers=h)
+    ).json()
+    counts = [
+        {"id": str(uuid.uuid4()), "ingredient_id": oil["id"], "counted_qty": q, "counted_at": t}
+        for q, t in (("6", "2026-12-01T22:00:00Z"), ("8", "2026-12-01T21:00:00Z"))
+    ]
+    resp = await client.post("/v1/stock/counts", json={"counts": counts}, headers=h)
+    assert resp.status_code < 300, resp.text
+    stock = (await client.get("/v1/stock", headers=h)).json()
+    assert Decimal(next(i for i in stock if i["ingredient_id"] == oil["id"])["on_hand"]) == 6
+
+
 async def test_rebuild_orders_twice_in_a_minute_runs_once(
     client: AsyncClient, make_tenant: MakeTenant
 ) -> None:
