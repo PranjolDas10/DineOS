@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Truck } from "lucide-react";
 
 import { api, me, must } from "@/lib/api";
@@ -14,7 +14,7 @@ export default async function PurchaseOrdersPage() {
   const total = orders.reduce((sum, o) => sum + o.cost_cents, 0);
 
   return (
-    <div className="rise mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
       <div>
         <h1 className="text-2xl font-semibold">Purchase orders</h1>
         <p className="max-w-[65ch] text-fg-muted">

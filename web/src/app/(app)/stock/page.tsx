@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { ArrowRight, CircleCheck, CircleHelp, CircleX, ImageOff, Package, TriangleAlert, X } from "lucide-react";
 
 import { api, me, must, type Schemas } from "@/lib/api";
@@ -79,7 +79,7 @@ export default async function StockPage({ searchParams }: PageProps<"/stock">) {
   const wasteCents = waste.items.reduce((sum, w) => sum + (w.cost_cents ?? 0), 0);
 
   return (
-    <div className="rise mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Stock</h1>

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { redirect } from "next/navigation";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Repeat, Tags, Trash2, TriangleAlert } from "lucide-react";
 
@@ -89,7 +89,7 @@ export default async function ProfitPage({ searchParams }: PageProps<"/">) {
   ];
 
   return (
-    <div className="rise mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Profit</h1>

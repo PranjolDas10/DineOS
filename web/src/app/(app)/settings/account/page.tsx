@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Account" };
 export default async function AccountPage() {
   const who = await me();
   return (
-    <div className="rise mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
       <div>
         <h1 className="text-2xl font-semibold">Account</h1>
         <p className="text-fg-muted">

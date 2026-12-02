@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Archive, Plus, Salad } from "lucide-react";
 
 import { api, must } from "@/lib/api";
@@ -28,7 +28,7 @@ export default async function IngredientsPage({ searchParams }: PageProps<"/ingr
   const unset = live.filter((i) => i.par_level === null).length;
 
   return (
-    <div className="rise mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Ingredients</h1>

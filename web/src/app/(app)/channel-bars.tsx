@@ -63,7 +63,7 @@ export function ChannelBars({ channels }: { channels: Channel[] }) {
               </p>
               <div className="relative col-span-2 md:col-span-1">
                 <div
-                  className="grow-across flex h-6 gap-0.5 overflow-hidden rounded-sm"
+                  className="flex h-6 gap-0.5 overflow-hidden rounded-sm"
                   style={{ width: `${(Math.max(c.revenue_cents, costs(c)) / scale) * 100}%` }}
                 >
                   {parts.map((p) => (

@@ -13,7 +13,7 @@ export default async function RestaurantPage() {
   if (who.role === "staff") redirect("/not-allowed");
   const restaurant = must(await (await api()).GET("/v1/restaurant"));
   return (
-    <div className="rise mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
       <div>
         <h1 className="text-2xl font-semibold">Restaurant</h1>
         <p className="text-fg-muted">The name your team sees, the clock your days run on, and the currency of every price.</p>

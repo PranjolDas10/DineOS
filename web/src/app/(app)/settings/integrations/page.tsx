@@ -77,7 +77,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/set
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(URL.parse(base)?.hostname ?? "");
 
   return (
-    <div className="rise mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
       <div>
         <h1 className="text-2xl font-semibold">Integrations</h1>
         <p className="text-fg-muted">

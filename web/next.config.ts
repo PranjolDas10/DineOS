@@ -2,6 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone", // small Docker image: server.js plus only the files it needs
+  // Keep a visited or intent-prefetched page in the browser for 30 s, so going back to it, or
+  // clicking a link you just pointed at, shows it at once instead of waiting on a server render.
+  // Server actions that revalidate clear it, so a page never shows a write as undone.
+  experimental: { staleTimes: { dynamic: 30, static: 30 } },
   // Clickjacking and sniffing defences. A script-src CSP needs per-request nonces for Next's
   // inline scripts (proxy.ts); until then the CSP only stops framing, <base> and plugins.
   async headers() {

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
 
 import type { Schemas } from "@/lib/api";
