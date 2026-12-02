@@ -1,7 +1,7 @@
 """store claims: a delivery store routes orders only once its ownership is proven
 
-Revision ID: 0024
-Revises: 0023
+Revision ID: 0025
+Revises: 0024
 
 Before this, any manager could type any Uber Eats or DoorDash store id and receive (and
 auto-accept) that store's orders. Now a claim is `pending` until the platform proves the
@@ -15,8 +15,8 @@ Existing platform rows were never proven, so they become pending.
 
 from alembic import op
 
-revision = "0024"
-down_revision = "0023"
+revision = "0025"
+down_revision = "0024"
 
 _STORE_FN = """
     CREATE FUNCTION integration_for_store(p_provider text, p_store_id text)
