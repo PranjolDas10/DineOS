@@ -74,12 +74,17 @@ def client_ip(request: Request) -> str:
     X-DineOS-Client-IP, which is believed only next to the shared BFF secret. Phones call the
     API directly (behind a proxy, uvicorn's FORWARDED_ALLOW_IPS makes request.client real)."""
     secret, given = settings.bff_shared_secret, request.headers.get("x-dineos-bff")
+    candidates = [request.client.host if request.client else ""]
     if secret and given and hmac.compare_digest(given.encode(), secret.encode()):
+        candidates.insert(0, request.headers.get("x-dineos-client-ip", ""))
+    for raw in candidates:
         try:
-            return str(ipaddress.ip_address(request.headers.get("x-dineos-client-ip", "")))
+            ip = ipaddress.ip_address(raw)
         except ValueError:
-            pass  # the BFF had no client IP to give: fall back to the peer
-    return request.client.host if request.client else "unknown"
+            continue  # the BFF had no client IP to give: fall back to the peer
+        # One IPv6 home or phone gets a whole /64 to pick addresses from: limit the /64.
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False)) if ip.version == 6 else str(ip)
+    return "unknown"
 
 
 @router.post("/login", response_model=TokenPair)
