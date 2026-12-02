@@ -81,6 +81,22 @@ class ShiftList(BaseModel):
     items: list[ShiftOut]
 
 
+class MyShiftOut(BaseModel):
+    """A shift as the person working it sees it: no pay rate (money is managers' only)."""
+
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    staff_id: UUID
+    starts_at: datetime
+    ends_at: datetime
+    note: str | None
+    role: str | None
+
+
+class MyShiftList(BaseModel):
+    items: list[MyShiftOut]
+
+
 class LaborDay(BaseModel):
     date: date
     hours: Decimal

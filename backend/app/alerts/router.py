@@ -46,6 +46,20 @@ async def list_alerts(
     return {"items": [dict(row._mapping) for row in rows]}
 
 
+class UnreadCount(BaseModel):
+    unread: int
+
+
+@router.get("/unread-count", response_model=UnreadCount)
+async def unread_count(session: TenantSession, claims: Claims) -> Any:
+    """The badge in the layout: a number, not a page of alerts to count. Same visibility rule
+    as the list (staff don't see price alerts)."""
+    sql = "SELECT count(*) FROM alerts WHERE read_at IS NULL"
+    if claims["role"] not in MANAGERS:
+        sql += f" AND kind <> '{PRICE_ALERT}'"
+    return {"unread": await session.scalar(text(sql))}
+
+
 @router.post("/{alert_id}/read", status_code=204)
 async def mark_read(alert_id: UUID, session: TenantSession) -> Response:
     """Idempotent: marking an already-read alert keeps its first read time."""

@@ -25,18 +25,17 @@ function quantity(qty: string, unit: string) {
 export default async function DishPage({ params }: PageProps<"/menu/[id]">) {
   const { id } = await params;
   const client = await api();
-  const [result, item, watch, matrix] = await Promise.all([
+  const [result, item, insights] = await Promise.all([
     client.GET("/v1/menu-items/{item_id}/cost", { params: { path: { item_id: id } } }),
     client.GET("/v1/menu-items/{item_id}", { params: { path: { item_id: id } } }),
-    client.GET("/v1/reports/margin-watch").then(must),
-    client.GET("/v1/reports/menu-matrix").then(must),
+    client.GET("/v1/menu-items/{item_id}/insights", { params: { path: { item_id: id } } }),
   ]);
   if ([404, 422].includes(result.response.status)) notFound(); // unknown id, or not an id at all
   const dish = must(result);
   const { recipe_id: recipeId, category } = must(item);
-  const moved = watch.dishes.find((d) => d.menu_item_id === dish.menu_item_id);
-  const placed = matrix.dishes.find((d) => d.menu_item_id === dish.menu_item_id);
-  const sold = Number(placed?.units_sold ?? 0);
+  // This dish's slice of the menu reports, in one call (price watch, plates sold, matrix kind).
+  const { price_watch: moved, kind, days, units_sold: unitsSold } = must(insights);
+  const sold = Number(unitsSold);
   const unpriced = [...new Set(dish.ingredients.filter((i) => i.cost_cents === null).map((i) => i.name))];
   // The headline is per ingredient: butter used directly and butter in the gravy count once.
   const shares = new Map<string, number>();
@@ -54,7 +53,7 @@ export default async function DishPage({ params }: PageProps<"/menu/[id]">) {
         </Link>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold">{dish.name}</h1>
-          {placed?.kind && <span className="badge border border-line text-fg">{KINDS[placed.kind].title.replace(/s$/, "")}</span>}
+          {kind && <span className="badge border border-line text-fg">{KINDS[kind].title.replace(/s$/, "")}</span>}
           {category && <span className="text-fg-muted">{category}</span>}
           <span className="flex-1" />
           {recipeId && (
@@ -69,7 +68,7 @@ export default async function DishPage({ params }: PageProps<"/menu/[id]">) {
         </div>
         <p className="max-w-[65ch] text-fg-muted">
           {dish.recipe_name ? `One plate of ${dish.recipe_name}, at today's ingredient prices.` : "No recipe is linked to this dish yet."}{" "}
-          {sold > 0 && `${amount(sold)} sold in the last ${matrix.days} days.`}
+          {sold > 0 && `${amount(sold)} sold in the last ${days} days.`}
         </p>
       </div>
 
@@ -184,7 +183,7 @@ export default async function DishPage({ params }: PageProps<"/menu/[id]">) {
 
       {moved && (
         <section aria-labelledby="moved" className="panel p-5">
-          <p className="eyebrow">Price watch, last {watch.days} days</p>
+          <p className="eyebrow">Price watch, last {days} days</p>
           <h2 id="moved" className="text-xl font-semibold text-balance">
             Costs {money(moved.cost_before_cents)}
             <ArrowRight aria-hidden className="mx-1.5 inline size-4" />
@@ -211,7 +210,7 @@ export default async function DishPage({ params }: PageProps<"/menu/[id]">) {
 
       {/* A free dish has no food cost % to steer by, so there is nothing to calculate. */}
       {dish.cost_cents !== null && dish.cost_cents > 0 && dish.price_cents > 0 && (
-        <WhatIf priceCents={dish.price_cents} costCents={dish.cost_cents} weeklyPlates={(sold * 7) / matrix.days} days={matrix.days} target={TARGET} />
+        <WhatIf priceCents={dish.price_cents} costCents={dish.cost_cents} weeklyPlates={(sold * 7) / days} days={days} target={TARGET} />
       )}
     </div>
   );

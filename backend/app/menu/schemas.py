@@ -213,6 +213,16 @@ class MatrixDish(BaseModel):
     kind: Literal["star", "plowhorse", "puzzle", "dog"] | None
 
 
+class DishInsights(BaseModel):
+    """One dish's slice of the menu reports (the dish page): plates sold, its matrix kind
+    (relative to the whole menu), and its price-watch row when an ingredient price moved."""
+
+    days: int
+    units_sold: Decimal
+    kind: Literal["star", "plowhorse", "puzzle", "dog"] | None
+    price_watch: DishImpact | None
+
+
 class MenuMatrix(BaseModel):
     """Menu engineering: dishes by plates sold and margin per plate. The bars are the lines
     between the four kinds; null when nothing with a known cost sold in the period."""

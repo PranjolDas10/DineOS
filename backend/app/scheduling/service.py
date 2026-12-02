@@ -48,8 +48,11 @@ async def move_shift(
     return await crud.update_versioned(session, Shift, shift_id, version, values)
 
 
-async def list_shifts(session: AsyncSession, start: datetime, end: datetime) -> list[Shift]:
-    """Shifts overlapping [start, end): the week view. Bounded instead of paginated."""
+async def list_shifts(
+    session: AsyncSession, start: datetime, end: datetime, user_id: UUID | None = None
+) -> list[Shift]:
+    """Shifts overlapping [start, end): the week view. Bounded instead of paginated.
+    With user_id, only the shifts of the staff record linked to that member."""
     if not timedelta(0) < end - start <= MAX_RANGE:
         raise Problem(422, "end must be after start, at most 31 days later.")
     stmt = (
@@ -57,6 +60,8 @@ async def list_shifts(session: AsyncSession, start: datetime, end: datetime) -> 
         .where(Shift.during.overlaps(_range(start, end)))
         .order_by(func.lower(Shift.during), Shift.id)
     )
+    if user_id is not None:
+        stmt = stmt.join(Staff, Staff.id == Shift.staff_id).where(Staff.user_id == user_id)
     return list(await session.scalars(stmt))
 
 

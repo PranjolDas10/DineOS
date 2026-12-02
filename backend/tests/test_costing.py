@@ -268,6 +268,16 @@ async def test_margin_watch_reports_what_a_price_rise_did(
     assert dishes["Garlic Naan"]["weekly_impact_cents"] == 0  # none sold
     assert report["weekly_impact_cents"] == 14
 
+    # The dish page gets the same numbers for one dish in one call.
+    one = (
+        await client.get(f"/v1/menu-items/{bc['menu_item_id']}/insights", headers=headers)
+    ).json()
+    assert (one["days"], one["units_sold"]) == (28, "28")
+    assert one["price_watch"] == bc
+    naan = dishes["Garlic Naan"]["menu_item_id"]
+    other = (await client.get(f"/v1/menu-items/{naan}/insights", headers=headers)).json()
+    assert other["units_sold"] == "0" and other["price_watch"]["weekly_impact_cents"] == 0
+
 
 def test_menu_matrix_sorts_dishes_into_four_kinds() -> None:
     from app.menu.matrix import Dish, classify
