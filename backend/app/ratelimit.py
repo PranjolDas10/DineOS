@@ -9,6 +9,7 @@ If Redis is down, requests are allowed (fail open) and a warning is logged: a ca
 shouldn't take the restaurant's app down. Redis only ever holds data that can be lost.
 """
 
+import hashlib
 import logging
 from dataclasses import dataclass
 
@@ -46,12 +47,46 @@ class Limit:
 
 # Generous per restaurant: stops a runaway client or loop, never a busy dinner rush.
 TENANT = Limit("tenant", capacity=200, per_second=20)
-# Password guessing: 5 tries per account, then one a minute; an IP gets a little more room.
-LOGIN_ACCOUNT = Limit("login-account", capacity=5, per_second=1 / 60)
+# Password guessing. Per account and IP: 5 tries, then one a minute, so a guesser slows only
+# themselves. Per account from anywhere: a loose ceiling (50, then one every 72 s, i.e. 50 an
+# hour) against guessing from many IPs; places the account has signed in from before skip it,
+# so nobody can keep the owner out of their own restaurant. Per IP: 20, then one every 6 s.
+LOGIN_ACCOUNT_IP = Limit("login-account-ip", capacity=5, per_second=1 / 60)
+LOGIN_ACCOUNT = Limit("login-account", capacity=50, per_second=1 / 72)
 LOGIN_IP = Limit("login-ip", capacity=20, per_second=1 / 6)
+KNOWN_IP_DAYS = 90
 # Receipt scans per person (each one is a Claude call): a stack of 30 at the end of the week,
 # then one a minute. Stops one staff login (or a script with it) from draining the budget.
 RECEIPT_USER = Limit("receipt-user", capacity=30, per_second=1 / 60)
+
+
+def _known_key(account: str) -> str:
+    return f"rl:known:{hashlib.sha256(account.encode()).hexdigest()}"
+
+
+def _ip_tag(ip: str) -> str:
+    return hashlib.sha256(ip.encode()).hexdigest()[:32]  # no raw IPs kept in Redis
+
+
+async def remember_ip(account: str, ip: str) -> None:
+    """This account signed in from this IP: it skips the account-wide ceiling from now on."""
+    try:
+        await client.sadd(_known_key(account), _ip_tag(ip))
+        await client.expire(_known_key(account), KNOWN_IP_DAYS * 86400)
+    except RedisError:
+        log.warning("rate limiter unavailable; known IP not saved", exc_info=True)
+
+
+async def check_password_guess(account: str, ip: str) -> None:
+    """All three login buckets for one password attempt (login, sign-up, invite accept)."""
+    await check(LOGIN_IP, ip)
+    await check(LOGIN_ACCOUNT_IP, f"{account}|{ip}")
+    try:
+        known = bool(await client.sismember(_known_key(account), _ip_tag(ip)))
+    except RedisError:
+        known = True  # fail open, like check()
+    if not known:
+        await check(LOGIN_ACCOUNT, account)
 
 
 async def check(limit: Limit, key: str) -> None:

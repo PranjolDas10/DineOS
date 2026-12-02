@@ -85,6 +85,11 @@ services:
       <<: *backend-env
       # The web dashboard's public address, for invite links.
       WEB_URL: ${WEB_URL:-http://localhost:3000}
+      # Shared with the web server: lets the API believe the browser IP it forwards for sign-in
+      # rate limits (otherwise every web user shares one IP and one bucket).
+      BFF_SHARED_SECRET: ${BFF_SHARED_SECRET:?set BFF_SHARED_SECRET in infra/.env}
+      # Phones reach the API through the reverse proxy: trust its X-Forwarded-For (uvicorn).
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
       # This API's public address, shown as the webhook URL to register with delivery platforms.
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
       # Uber Eats app. Empty = integration off; the API needs the secret to verify webhooks.
@@ -115,6 +120,7 @@ services:
     environment:
       API_URL: http://api:8000
       DEMO_LOGIN: ${DEMO_LOGIN:-0}
+      BFF_SHARED_SECRET: ${BFF_SHARED_SECRET:?set BFF_SHARED_SECRET in infra/.env}
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

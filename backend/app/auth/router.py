@@ -1,3 +1,5 @@
+import hmac
+import ipaddress
 from datetime import date, datetime
 from typing import Annotated, Any
 from uuid import UUID
@@ -66,21 +68,27 @@ class TokenPair(BaseModel):
     expires_in: int
 
 
-def _limit_ip(request: Request) -> str:
-    # ponytail: request.client is the direct peer; behind a proxy use its X-Forwarded-For.
+def client_ip(request: Request) -> str:
+    """The person's IP, for rate limits. The web dashboard calls these routes from its server,
+    so the TCP peer is the web container for every browser user; it passes the browser's IP in
+    X-DineOS-Client-IP, which is believed only next to the shared BFF secret. Phones call the
+    API directly (behind a proxy, uvicorn's FORWARDED_ALLOW_IPS makes request.client real)."""
+    secret, given = settings.bff_shared_secret, request.headers.get("x-dineos-bff")
+    if secret and given and hmac.compare_digest(given.encode(), secret.encode()):
+        try:
+            return str(ipaddress.ip_address(request.headers.get("x-dineos-client-ip", "")))
+        except ValueError:
+            pass  # the BFF had no client IP to give: fall back to the peer
     return request.client.host if request.client else "unknown"
-
-
-async def _limit_password_guess(request: Request, email: str) -> None:
-    # Both keys: one account can't be guessed at from many IPs, nor many accounts from one IP.
-    await ratelimit.check(ratelimit.LOGIN_IP, _limit_ip(request))
-    await ratelimit.check(ratelimit.LOGIN_ACCOUNT, email.lower())
 
 
 @router.post("/login", response_model=TokenPair)
 async def login(body: LoginIn, request: Request) -> Any:
-    await _limit_password_guess(request, body.email)
-    return await service.login(body.email, body.password)
+    ip, account = client_ip(request), body.email.lower()
+    await ratelimit.check_password_guess(account, ip)
+    tokens = await service.login(body.email, body.password)
+    await ratelimit.remember_ip(account, ip)
+    return tokens
 
 
 @router.post("/signup", response_model=TokenPair, status_code=201)
@@ -88,8 +96,9 @@ async def signup(body: SignupIn, request: Request) -> Any:
     """Create a restaurant and its owner account, signed in to it. An existing account (right
     password) gets the new restaurant added instead. Starts with a closing checklist."""
     # Same buckets as login: with an existing email this endpoint checks a password too.
-    await _limit_password_guess(request, body.email)
-    return await service.signup(
+    ip, account = client_ip(request), body.email.lower()
+    await ratelimit.check_password_guess(account, ip)
+    tokens = await service.signup(
         body.restaurant,
         body.timezone,
         body.currency,
@@ -97,6 +106,8 @@ async def signup(body: SignupIn, request: Request) -> Any:
         body.password,
         on_create=checklists.create_default_template,
     )
+    await ratelimit.remember_ip(account, ip)
+    return tokens
 
 
 @router.post("/refresh", response_model=TokenPair)
@@ -266,5 +277,12 @@ async def lookup_invite(body: InviteTokenIn) -> Any:
 @router.post("/invites/accept", response_model=TokenPair)
 async def accept_invite(body: AcceptIn, request: Request) -> Any:
     """Join the restaurant and get signed in to it."""
-    await ratelimit.check(ratelimit.LOGIN_IP, _limit_ip(request))
-    return await service.accept_invite(body.token, body.password)
+    ip = client_ip(request)
+    await ratelimit.check(ratelimit.LOGIN_IP, ip)
+
+    async def guard(account: str) -> None:
+        await ratelimit.check_password_guess(account, ip)
+
+    tokens, account = await service.accept_invite(body.token, body.password, guard)
+    await ratelimit.remember_ip(account, ip)
+    return tokens
