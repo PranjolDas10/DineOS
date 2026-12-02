@@ -29,7 +29,7 @@ function put(url: string, file: File, onProgress: (pct: number) => void) {
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
     xhr.onload = () => (xhr.status < 300 ? resolve() : reject(new Error(`Storage refused the file (${xhr.status}). Try again.`)));
     xhr.onerror = () =>
-      reject(new Error("Couldn't reach file storage from this page. If it keeps happening, storage doesn't allow this site's address (CORS_ALLOWED_ORIGINS)."));
+      reject(new Error("Couldn't reach file storage from this page. Try again; if it keeps happening, tell whoever runs your DineOS server that uploads from this site are blocked."));
     xhr.send(file);
   });
 }

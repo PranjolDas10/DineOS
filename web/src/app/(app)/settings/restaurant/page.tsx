@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Restaurant" };
 // Owner at night: fix a typo in the name or a wrong time zone from sign-up.
 export default async function RestaurantPage() {
   const who = await me();
-  if (who.role === "staff") redirect("/");
+  if (who.role === "staff") redirect("/not-allowed");
   const restaurant = must(await (await api()).GET("/v1/restaurant"));
   return (
     <div className="rise mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">

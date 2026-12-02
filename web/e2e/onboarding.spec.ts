@@ -75,6 +75,13 @@ test("an owner invites staff, who join from the link and see only staff pages", 
   await expect(phone.getByRole("button", { name: "New checklist" })).toHaveCount(0);
   await expectAccessible(phone);
 
+  // An owner page opened by address says why it's closed, instead of "didn't load, try again".
+  for (const path of ["/menu", "/settings/team"]) {
+    await phone.goto(path);
+    await expect(phone.getByRole("heading", { level: 1, name: "Not available for your role" })).toBeVisible();
+  }
+  await expectAccessible(phone);
+
   // The link worked once.
   await phone.goto(new URL(link).pathname);
   await expect(phone.getByRole("heading", { level: 1, name: "This invite can't be used" })).toBeVisible();

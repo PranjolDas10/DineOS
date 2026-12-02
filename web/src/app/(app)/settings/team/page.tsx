@@ -15,7 +15,7 @@ const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", y
 // Owner at night: who can sign in to this restaurant, as what, and a link to bring someone in.
 export default async function TeamPage() {
   const who = await me();
-  if (who.role === "staff") redirect("/");
+  if (who.role === "staff") redirect("/not-allowed");
   const client = await api();
   const [members, invites] = await Promise.all([
     client.GET("/v1/auth/members").then(must),
