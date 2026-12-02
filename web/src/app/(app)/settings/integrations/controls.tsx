@@ -4,7 +4,7 @@ import { useActionState, useOptimistic, useState, useTransition } from "react";
 import { Check, CircleAlert, Copy, KeyRound, Plug, RefreshCw } from "lucide-react";
 
 import {
-  connectUberEats,
+  startUberConnect,
   disconnect,
   enablePickup,
   rotatePickupSecret,
@@ -59,24 +59,14 @@ export function CopyField({ label, value, multiline }: { label: string; value: s
   );
 }
 
-export function UberConnectForm() {
-  const [result, action, pending] = useActionState<ConnectResult, FormData>(connectUberEats, null);
+export function UberConnectForm({ another }: { another: boolean }) {
+  const [result, action, pending] = useActionState<ConnectResult>(startUberConnect, null);
   return (
     <form action={action} className="grid gap-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="grid min-w-[14rem] flex-1 gap-1.5 text-sm font-medium">
-          Store ID
-          <input name="store_id" required maxLength={200} autoComplete="off" className="field font-mono text-sm" />
-        </label>
-        <button type="submit" disabled={pending} className="btn-primary">
-          <Plug aria-hidden className="size-4" />
-          {pending ? "Connecting…" : "Connect store"}
-        </button>
-      </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="auto_accept" defaultChecked className="size-4" />
-        Accept new orders automatically
-      </label>
+      <button type="submit" disabled={pending} className="btn-primary justify-self-start">
+        <Plug aria-hidden className="size-4" />
+        {pending ? "Opening Uber…" : another ? "Connect more stores with Uber" : "Connect with Uber"}
+      </button>
       {result?.error && <Problem text={result.error} />}
     </form>
   );

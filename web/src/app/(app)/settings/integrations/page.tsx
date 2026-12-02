@@ -42,7 +42,30 @@ function Card({ id, title, status, intro, children }: { id: string; title: strin
 }
 
 // Owner at night: where each channel's orders come from, and what to paste where to turn one on.
-export default async function IntegrationsPage() {
+const UBER_ERRORS: Record<string, string> = {
+  "400": "That Uber sign-in link expired. Connect again.",
+  "403": "That Uber sign-in was started by someone else. Connect again from this page.",
+  "502": "Uber didn't confirm the sign-in. Try again.",
+  "503": "This server has no Uber Eats app yet.",
+};
+
+/** What happened when Uber sent the owner back (uber-callback). */
+function uberResult(q: Record<string, string | string[] | undefined>): { ok: boolean; text: string } | null {
+  const one = (k: string) => (typeof q[k] === "string" ? q[k] : "");
+  if (one("uber") === "cancelled") return { ok: false, text: "Uber sign-in was cancelled. Nothing changed." };
+  if (one("uber") === "error") return { ok: false, text: UBER_ERRORS[one("status")] ?? "Couldn't finish connecting Uber Eats. Try again." };
+  if (one("uber") !== "done") return null;
+  const connected = Number(one("connected")) || 0;
+  const taken = Number(one("taken")) || 0;
+  const parts = [
+    connected === 0 ? "That Uber account manages no stores we could connect." : `Connected ${connected} ${connected === 1 ? "store" : "stores"}.`,
+    taken > 0 ? `${taken} ${taken === 1 ? "store is" : "stores are"} already connected to another restaurant.` : "",
+  ];
+  return { ok: connected > 0, text: parts.filter(Boolean).join(" ") };
+}
+
+export default async function IntegrationsPage({ searchParams }: PageProps<"/settings/integrations">) {
+  const result = uberResult(await searchParams);
   const who = await me();
   if (who.role === "staff") redirect("/");
   const client = await api();
@@ -75,11 +98,19 @@ export default async function IntegrationsPage() {
             </span>
           </p>
         )}
+        {result && (
+          <p role="status" className={`flex gap-2 rounded-md p-3 text-sm ${result.ok ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn"}`}>
+            {result.ok ? <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0" /> : <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />}
+            <span>{result.text}</span>
+          </p>
+        )}
         <CopyField label="Webhook URL" value={`${base}/v1/webhooks/uber-eats`} />
         <ol className="grid list-decimal gap-1.5 pl-5 text-sm">
           <li>In your Uber Eats developer app, set the webhook URL to the one above. Uber signs every webhook with your app&apos;s client secret, and DineOS checks the signature.</li>
-          <li>Find your store&apos;s ID in Uber (the store UUID that webhooks carry).</li>
-          <li>Enter it below and connect. A store can belong to one restaurant at a time.</li>
+          <li>
+            Connect with Uber below and sign in with the Uber Eats account that manages your stores. Uber tells DineOS which stores that account
+            runs, so nobody can connect a store that isn&apos;t theirs. A store belongs to one restaurant at a time.
+          </li>
           <li>Place a test order. It shows up in Orders within a few seconds.</li>
         </ol>
         {uber.length > 0 && (
@@ -99,8 +130,8 @@ export default async function IntegrationsPage() {
           </ul>
         )}
         <div className="grid gap-2 border-t border-line pt-4">
-          <h3 className="text-sm font-semibold">{uber.length > 0 ? "Connect another store" : "Connect a store"}</h3>
-          <UberConnectForm />
+          <h3 className="text-sm font-semibold">{uber.length > 0 ? "Connect more stores" : "Connect your stores"}</h3>
+          <UberConnectForm another={uber.length > 0} />
         </div>
       </Card>
 
@@ -132,8 +163,10 @@ export default async function IntegrationsPage() {
         title="DoorDash"
         intro="DoorDash only gives Marketplace webhooks to approved partners. Until DoorDash grants partner access, there is nothing to connect."
         status={
-          doordash.length > 0 ? (
+          doordash.some((i) => i.status === "verified") ? (
             <Status kind="on">Store connected</Status>
+          ) : doordash.length > 0 ? (
+            <Status kind="wait">Waiting for verification</Status>
           ) : doordash_configured ? (
             <Status kind="wait">Ready, waiting for a store</Status>
           ) : (
@@ -154,7 +187,14 @@ export default async function IntegrationsPage() {
           <ul className="divide-y divide-line rounded-md border border-line">
             {doordash.map((i) => (
               <li key={i.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
-                <p className="min-w-0 font-mono text-sm break-all">{i.external_store_id}</p>
+                <p className="grid min-w-0 gap-1">
+                  <span className="font-mono text-sm break-all">{i.external_store_id}</span>
+                  {i.status === "pending" && (
+                    <span className="text-sm text-fg-muted">
+                      <Status kind="wait">Waiting for verification</Status> No orders arrive until DineOS confirms the store with DoorDash.
+                    </span>
+                  )}
+                </p>
                 <DisconnectButton id={i.id} name={`DoorDash store ${i.external_store_id}`} warning="Its orders stop arriving until you connect it again." />
               </li>
             ))}

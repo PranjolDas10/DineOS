@@ -55,30 +55,21 @@ test("pickup: the secret is shown once, rotating replaces it, and the curl examp
   expect((await post(url, rotated)).status).toBe(404); // not connected
 });
 
-test("Uber Eats: connect a store, switch auto-accept off and back, disconnect", async ({ page }) => {
-  const store = `e2e-store-${Date.now()}`;
+test("Uber Eats: stores connect only through Uber's sign-in", async ({ page }) => {
   await page.goto("/settings/integrations");
   const uber = page.getByRole("region", { name: "Uber Eats" });
   await expect(uber.getByText("Not connected")).toBeVisible();
   await expect(uber.getByRole("textbox", { name: "Webhook URL" })).toHaveValue(`${API}/v1/webhooks/uber-eats`);
+  // No store-id box: typing an id proves nothing. CI has no Uber app, so the sign-in can't start.
+  await expect(uber.getByRole("textbox", { name: "Store ID" })).toHaveCount(0);
+  await uber.getByRole("button", { name: "Connect with Uber" }).click();
+  await expect(uber.getByText("Uber Eats is not configured on this server.")).toBeVisible();
 
-  await uber.getByRole("textbox", { name: "Store ID" }).fill(store);
-  await uber.getByRole("button", { name: "Connect store" }).click();
-  await expect(uber.getByText("Store connected")).toBeVisible();
-  await expect(uber.getByText(store, { exact: true })).toBeVisible();
-
-  const accept = uber.getByRole("checkbox", { name: "Accept new orders automatically" }).first();
-  await expect(accept).toBeChecked();
-  await accept.uncheck();
-  await expect(accept).not.toBeChecked();
-  await page.reload();
-  await expect(accept).not.toBeChecked(); // saved, not just toggled on screen
-  await accept.check();
-  await expect(accept).toBeChecked();
-
-  await uber.getByRole("button", { name: new RegExp(`^Disconnect.*${store}`) }).click();
-  await expect(uber.getByText("Not connected")).toBeVisible();
-  await expect(uber.getByText(store, { exact: true })).toHaveCount(0);
+  // Coming back from Uber: the page explains the result in its own words.
+  await page.goto("/settings/integrations/uber-callback");
+  await expect(uber.getByText("Uber sign-in was cancelled. Nothing changed.")).toBeVisible();
+  await page.goto("/settings/integrations?uber=done&connected=2&taken=1");
+  await expect(uber.getByText("Connected 2 stores. 1 store is already connected to another restaurant.")).toBeVisible();
 });
 
 for (const viewport of [

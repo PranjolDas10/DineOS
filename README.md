@@ -351,6 +351,7 @@ Production secrets (never copy `infra/.env.example` to a server):
 |---|---|
 | `JWT_SECRET` | Signs access tokens. Compose has no default, and the API refuses to start with any value containing "insecure" (the public dev values) unless `DEV_MODE=1`. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. |
 | `DEV_MODE` | Leave unset (0) in production. `1` only for local development and CI. |
+| `UBER_EATS_CLIENT_ID`, `UBER_EATS_CLIENT_SECRET`, `WEB_URL` | Uber Eats stores connect only through Uber's sign-in (proof the restaurant manages them). Register `WEB_URL/settings/integrations/uber-callback` as the redirect URI, scope `eats.pos_provisioning`. DoorDash claims stay pending until an operator runs `python -m app.integrations.cli verify <integration id>`. |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Storage keys. SeaweedFS starts with them (`infra/seaweedfs/start.sh`) and then refuses every unsigned request; the API and worker use the same pair to sign presigned URLs. URL-safe characters only. The API refuses a secret containing "insecure" outside `DEV_MODE`. |
 
 ## Status
