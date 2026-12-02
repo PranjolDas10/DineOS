@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { connection } from "next/server";
 import { Camera, ListChecks, Package, Smartphone } from "lucide-react";
 
@@ -19,7 +19,7 @@ export default async function GetAppPage() {
   const who = await me();
   const store = process.env.ANDROID_APP_URL;
   return (
-    <div className="rise mx-auto grid max-w-2xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-2xl gap-6 [&>*]:min-w-0">
       <div>
         <h1 className="text-2xl font-semibold">Get DineOS on your phone</h1>
         <p className="text-fg-muted">

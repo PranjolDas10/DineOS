@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 
@@ -24,7 +24,7 @@ export default async function EditRecipePage({ params }: PageProps<"/recipes/[id
   const usedBy = dishes.items.filter((d) => d.recipe_id === id);
 
   return (
-    <div className="rise mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
       <div className="grid gap-2">
         <Link href="/recipes" className="inline-flex min-h-8 w-fit items-center gap-1 rounded-sm text-sm font-medium text-fg-muted transition-colors hover:text-fg">
           <ChevronLeft aria-hidden className="size-4" />

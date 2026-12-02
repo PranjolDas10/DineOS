@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { ArrowRight, ChevronRight, Circle, CircleCheck, CircleX, Clock, ListChecks } from "lucide-react";
 
 import { api, me, must, type Schemas } from "@/lib/api";
@@ -47,7 +47,7 @@ export default async function ChecklistsPage({ searchParams }: PageProps<"/check
   const open = today.runs.filter((r) => !r.completed_at).length;
 
   return (
-    <div className="rise mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Checklists</h1>

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { Ban, ChevronLeft } from "lucide-react";
 
@@ -32,7 +32,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
   ];
 
   return (
-    <div className="rise mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
       <div className="grid gap-2">
         <Link href="/customers" className="inline-flex min-h-8 w-fit items-center gap-1 rounded-sm text-sm font-medium text-fg-muted transition-colors hover:text-fg">
           <ChevronLeft aria-hidden className="size-4" />

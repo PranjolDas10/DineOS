@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Ban, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Inbox, LoaderCircle } from "lucide-react";
 
 import { api, me, must } from "@/lib/api";
@@ -65,7 +65,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
   const href = (d: string, order?: string) => `/orders?day=${d}${order ? `&order=${order}` : ""}`;
 
   return (
-    <div className="rise mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-3">
@@ -185,7 +185,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
                       </span>
                     </p>
                     <span aria-hidden className="mt-1 block h-1.5 rounded-full bg-surface-sunken">
-                      <span className="grow-across block h-full rounded-full bg-chart-food" style={{ width: `${sales ? (c.cents / sales) * 100 : 0}%` }} />
+                      <span className="block h-full rounded-full bg-chart-food" style={{ width: `${sales ? (c.cents / sales) * 100 : 0}%` }} />
                     </span>
                   </li>
                 ))}
@@ -206,7 +206,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
                   return (
                     <div key={h} className="flex h-full min-w-0 flex-1 flex-col justify-end gap-1 text-center">
                       <span className="text-xs text-fg-muted tabular-nums">{n || ""}</span>
-                      <span className={`grow-in rounded-sm ${h === busiest?.[0] ? "bg-chart-food" : "bg-chart-labor"}`} style={{ height: `${(n / peak) * 70}%`, minHeight: n ? 2 : 0 }} />
+                      <span className={`rounded-sm ${h === busiest?.[0] ? "bg-chart-food" : "bg-chart-labor"}`} style={{ height: `${(n / peak) * 70}%`, minHeight: n ? 2 : 0 }} />
                       <span className="text-xs text-fg-muted tabular-nums">{h}</span>
                     </div>
                   );

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { ChevronLeft } from "lucide-react";
 
 import { loadCatalog } from "@/lib/catalog";
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "New recipe" };
 export default async function NewRecipePage() {
   const { ingredients, recipes } = await loadCatalog();
   return (
-    <div className="rise mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
       <div className="grid gap-2">
         <Link href="/recipes" className="inline-flex min-h-8 w-fit items-center gap-1 rounded-sm text-sm font-medium text-fg-muted transition-colors hover:text-fg">
           <ChevronLeft aria-hidden className="size-4" />

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { useTransition } from "react";
 import { Check, ChevronsUpDown, Plus } from "lucide-react";
 

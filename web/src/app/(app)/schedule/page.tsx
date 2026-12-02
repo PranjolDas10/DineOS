@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { api, me, must } from "@/lib/api";
@@ -43,7 +43,7 @@ export default async function SchedulePage({ searchParams }: PageProps<"/schedul
 
   const week = (offset: number) => `/schedule?week=${addDays(monday, offset)}`;
   return (
-    <div className="rise mx-auto grid max-w-7xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-7xl gap-6 [&>*]:min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Schedule</h1>

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { BookOpen, Plus, Utensils } from "lucide-react";
 
 import { api, must } from "@/lib/api";
@@ -29,7 +29,7 @@ export default async function MenuCostsPage() {
   const costed = items.length - unknown;
 
   return (
-    <div className="rise mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Menu costs</h1>

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, ChevronLeft, CircleHelp, Pencil } from "lucide-react";
 
@@ -45,7 +45,7 @@ export default async function DishPage({ params }: PageProps<"/menu/[id]">) {
   const [top] = [...shares].sort((a, b) => b[1] - a[1]);
 
   return (
-    <div className="rise mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
       <div className="grid gap-2">
         <Link href="/menu" className="inline-flex min-h-8 w-fit items-center gap-1 rounded-sm text-sm font-medium text-fg-muted transition-colors hover:text-fg">
           <ChevronLeft aria-hidden className="size-4" />
@@ -165,7 +165,7 @@ export default async function DishPage({ params }: PageProps<"/menu/[id]">) {
                         <span className="flex items-center gap-2">
                           <span aria-hidden className="h-1.5 flex-1 rounded-full bg-surface-sunken">
                             <span
-                              className="grow-across block h-full rounded-full bg-chart-food"
+                              className="block h-full rounded-full bg-chart-food"
                               style={{ width: `${Math.max(Number(i.share_pct), 1)}%` }}
                             />
                           </span>

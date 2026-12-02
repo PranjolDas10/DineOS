@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { ChevronLeft } from "lucide-react";
 
 import { api, must } from "@/lib/api";
@@ -16,7 +16,7 @@ export default async function NewDishPage() {
   ]);
   const categories = [...new Set(dishes.items.map((d) => d.category).filter((c): c is string => Boolean(c)))].sort();
   return (
-    <div className="rise mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
       <div className="grid gap-2">
         <Link href="/menu" className="inline-flex min-h-8 w-fit items-center gap-1 rounded-sm text-sm font-medium text-fg-muted transition-colors hover:text-fg">
           <ChevronLeft aria-hidden className="size-4" />

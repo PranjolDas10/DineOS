@@ -29,7 +29,7 @@ export function DailyChart({ days }: { days: Day[] }) {
               className="group relative flex h-full min-w-0 flex-1 flex-col justify-end rounded-sm outline-offset-4"
             >
               <div
-                className="grow-in mx-auto flex min-h-px w-full max-w-9 flex-col gap-px overflow-hidden rounded-sm transition-opacity group-hover:opacity-80"
+                className="mx-auto flex min-h-px w-full max-w-9 flex-col gap-px overflow-hidden rounded-sm transition-opacity group-hover:opacity-80"
                 style={{ height: `${(Math.max(d.revenue_cents, 0) / top) * 100}%`, animationDelay: `${Math.min(i * 25, 400)}ms` }}
               >
                 {profit > 0 && <div className="bg-chart-profit" style={{ flexGrow: profit, flexBasis: 0 }} />}

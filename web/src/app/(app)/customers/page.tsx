@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { ArrowRight, Search, UserRound } from "lucide-react";
 
 import { api, me, must } from "@/lib/api";
@@ -40,7 +40,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
   const empty = page.items.length === 0 && !q && !params.after && report.customers === 0;
 
   return (
-    <div className="rise mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
       <div>
         <h1 className="text-2xl font-semibold">Customers</h1>
         <p className="max-w-[65ch] text-fg-muted">

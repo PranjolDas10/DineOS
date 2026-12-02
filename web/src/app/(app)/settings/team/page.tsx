@@ -25,7 +25,7 @@ export default async function TeamPage() {
   const myId = who.user_id;
 
   return (
-    <div className="rise mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
       <div>
         <h1 className="text-2xl font-semibold">Team</h1>
         <p className="text-fg-muted">

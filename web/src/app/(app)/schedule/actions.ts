@@ -8,10 +8,9 @@ type Times = { starts_at: string; ends_at: string; note: string | null; role: st
 
 /** Turns an API problem into a sentence for the dialog; null means it worked. */
 function problem(status: number, error: unknown): string | null {
-  if (status < 300) {
-    revalidatePath("/schedule");
-    return null;
-  }
+  // Refresh on refusals too: after a 412 the grid must show the newer version, not the cached one.
+  revalidatePath("/schedule");
+  if (status < 300) return null;
   if (status === 412) return "This shift changed since the page loaded. Close this and check the week again.";
   const detail = (error as { detail?: unknown } | undefined)?.detail;
   if (typeof detail === "string") return detail;

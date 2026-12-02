@@ -30,7 +30,7 @@ export default async function FeesPage() {
   }));
 
   return (
-    <div className="rise mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
       <div>
         <h1 className="text-2xl font-semibold">Channel fees</h1>
         <p className="max-w-[65ch] text-fg-muted">

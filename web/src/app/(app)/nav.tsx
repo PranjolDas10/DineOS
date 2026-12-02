@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname } from "next/navigation";
 import { BookOpen, Bell, CalendarDays, ChartNoAxesColumn, CookingPot, Inbox, KeyRound, ListChecks, Smartphone, Building2, Package, Percent, Plug, ReceiptText, Salad, Store, Truck, UserRound, Users, type LucideIcon } from "lucide-react";
 

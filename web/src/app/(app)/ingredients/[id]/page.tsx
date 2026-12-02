@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 
 import { api, must } from "@/lib/api";
@@ -31,7 +31,7 @@ export default async function IngredientPage({ params }: PageProps<"/ingredients
   const pickable = suppliers.items.filter((s) => !s.archived_at || s.id === ingredient.default_supplier_id);
 
   return (
-    <div className="rise mx-auto grid max-w-2xl gap-6 [&>*]:min-w-0">
+    <div className="mx-auto grid max-w-2xl gap-6 [&>*]:min-w-0">
       <div>
         <Link href="/ingredients" className="link text-sm">
           Ingredients
