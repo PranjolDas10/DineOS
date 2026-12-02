@@ -70,7 +70,7 @@ async def restaurant(make_tenant: MakeTenant) -> tuple[UUID, dict[str, str]]:
 def files(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
     """Fake storage: object key -> uploaded bytes."""
     uploaded: dict[str, bytes] = {}
-    monkeypatch.setattr(storage, "get_bytes", lambda key: uploaded[key])
+    monkeypatch.setattr(storage, "get_bytes", lambda key, *_: uploaded[key])
     return uploaded
 
 
@@ -197,3 +197,11 @@ async def test_bad_files_and_foreign_keys_are_rejected(
     key = (await client.post("/v1/imports/upload-url", headers=h)).json()["object_key"]
     unknown = {"source": "toast", "object_key": key}
     assert (await client.post("/v1/imports", json=unknown, headers=h)).status_code == 422
+
+
+def test_a_huge_export_is_refused_not_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(parsing, "MAX_ROWS", 2)
+    header = "order_id,placed_at,channel,item,quantity,line_total\n"
+    row = "A1,2026-10-20 18:00,dine_in,Naan,1,3.99\n"
+    with pytest.raises(parsing.SalesFileError, match="more than 2 rows"):
+        parsing.parse_sales(header + row * 3, "dineos", ZoneInfo("UTC"))

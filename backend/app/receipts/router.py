@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints, computed_field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import crud, storage
+from app import crud, ratelimit, storage
 from app.api import Limit, Page, etag, if_match
 from app.auth.service import Claims, Managers, TenantSession
 from app.receipts import review, service
@@ -75,7 +75,10 @@ async def receipt_upload_url(body: storage.UploadUrlIn, claims: Claims) -> Any:
 async def create_receipt(
     body: ReceiptCreate, claims: Claims, session: TenantSession, response: Response
 ) -> Any:
-    """Step 2: after the upload succeeds, register it. Parsing starts in the background."""
+    """Step 2: after the upload succeeds, register it. Parsing starts in the background.
+    Limited per person (ratelimit.RECEIPT_USER) and per restaurant per month (429 when the
+    month's scans are used up; Retry-After says when they start again)."""
+    await ratelimit.check(ratelimit.RECEIPT_USER, claims["sub"])
     values = body.model_dump(exclude_none=True)
     row = await service.create_receipt(session, claims["tid"], values)
     response.headers["ETag"] = etag(row.version)

@@ -49,6 +49,9 @@ TENANT = Limit("tenant", capacity=200, per_second=20)
 # Password guessing: 5 tries per account, then one a minute; an IP gets a little more room.
 LOGIN_ACCOUNT = Limit("login-account", capacity=5, per_second=1 / 60)
 LOGIN_IP = Limit("login-ip", capacity=20, per_second=1 / 6)
+# Receipt scans per person (each one is a Claude call): a stack of 30 at the end of the week,
+# then one a minute. Stops one staff login (or a script with it) from draining the budget.
+RECEIPT_USER = Limit("receipt-user", capacity=30, per_second=1 / 60)
 
 
 async def check(limit: Limit, key: str) -> None:

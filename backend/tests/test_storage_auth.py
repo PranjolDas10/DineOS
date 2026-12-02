@@ -25,7 +25,7 @@ def test_unsigned_requests_are_refused(key: str) -> None:
     assert httpx.get(f"{base}/{key}").status_code == 403
     put = httpx.put(f"{base}/{key}", content=b"<script>", headers={"Content-Type": "text/html"})
     assert put.status_code == 403
-    assert storage.get_bytes(key) == b"photo"  # not overwritten
+    assert storage.get_bytes(key, storage.PHOTO_MAX_BYTES) == b"photo"  # not overwritten
 
 
 def test_presigned_urls_still_work(key: str) -> None:

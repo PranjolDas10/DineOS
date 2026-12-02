@@ -11,10 +11,60 @@ from sqlalchemy import delete, insert, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import crud, jobs, storage
+from app.alerts import service as alerts
 from app.api import Problem
 from app.config import settings
 from app.receipts import extractor
 from app.receipts.models import Receipt, ReceiptLine
+
+# What one parse costs before we know (a phone photo plus the extraction, Haiku); the real
+# numbers replace it once the receipt is parsed. TBD — measure from the eval harness.
+EST_TOKENS_PER_PARSE = 3_000
+WARN_AT = 0.8  # alert the owner once usage crosses this share of either limit
+
+
+async def parse_usage(session: AsyncSession) -> tuple[int, int]:
+    """(receipts registered, tokens used or estimated) this calendar month, for this tenant."""
+    row = (
+        await session.execute(
+            text(
+                "SELECT count(*) AS parses, coalesce(sum(CASE WHEN status = 'uploaded' THEN :est"
+                " ELSE coalesce(input_tokens, 0) + coalesce(output_tokens, 0) END), 0) AS tokens"
+                " FROM receipts WHERE created_at >= date_trunc('month', now(), 'UTC')"
+            ),
+            {"est": EST_TOKENS_PER_PARSE},
+        )
+    ).one()
+    return int(row.parses), int(row.tokens)
+
+
+def _share(parses: int, tokens: int) -> float:
+    return max(
+        parses / settings.receipt_parses_per_month, tokens / settings.receipt_tokens_per_month
+    )
+
+
+async def _spend_one_parse(session: AsyncSession) -> None:
+    """Refuse a parse over this month's budget; warn the owner once when crossing WARN_AT."""
+    parses, tokens = await parse_usage(session)
+    before = _share(parses, tokens)
+    after = _share(parses + 1, tokens + EST_TOKENS_PER_PARSE)
+    if after > 1:
+        now = datetime.now(UTC)
+        first = datetime(now.year + now.month // 12, now.month % 12 + 1, 1, tzinfo=UTC)
+        raise Problem(
+            429,
+            "This restaurant has used this month's receipt scanning. It starts again on the 1st.",
+            {"Retry-After": str(int((first - now).total_seconds()) + 1)},
+        )
+    if before < WARN_AT <= after:
+        await alerts.notify(
+            session,
+            "receipt_budget",
+            "Receipt scanning is nearly used up",
+            f"{parses + 1} of {settings.receipt_parses_per_month} scans used this month."
+            " Scanning stops at the limit and starts again on the 1st.",
+        )
 
 
 async def create_receipt(session: AsyncSession, tenant_id: str, values: dict[str, Any]) -> Receipt:
@@ -24,6 +74,7 @@ async def create_receipt(session: AsyncSession, tenant_id: str, values: dict[str
         raise Problem(422, "object_key must come from POST /v1/receipts/upload-url.")
     if "id" in values and (existing := await session.get(Receipt, values["id"])):
         return existing  # retried request: don't enqueue a second parse
+    await _spend_one_parse(session)
     receipt = await crud.create(session, Receipt, values)
     await jobs.enqueue(session, "parse_receipt", {"receipt_id": str(receipt.id)})
     return receipt
@@ -35,10 +86,13 @@ async def parse_receipt(session: AsyncSession, payload: dict[str, Any]) -> None:
     receipt = await session.get(Receipt, UUID(payload["receipt_id"]))
     if receipt is None or receipt.status == "confirmed":
         return  # gone, or already reviewed: never overwrite the owner's corrections
-    image = await asyncio.to_thread(storage.get_bytes, receipt.object_key)
+    media = storage.media_type(receipt.object_key)
     try:
-        result = await _extract_cached(session, image, storage.media_type(receipt.object_key))
-    except extractor.Unreadable as exc:
+        image = await asyncio.to_thread(
+            storage.get_bytes, receipt.object_key, storage.PHOTO_MAX_BYTES, media
+        )
+        result = await _extract_cached(session, image, media)
+    except (storage.Rejected, extractor.Unreadable) as exc:
         receipt.status, receipt.failure_reason = "failed", str(exc)  # permanent: no retry
         return
 

@@ -8,7 +8,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
 
-from app import storage
+from app import ratelimit, storage
 from app.config import settings
 from app.db import SessionLocal, set_tenant
 from app.receipts import extractor, service
@@ -57,7 +57,7 @@ def fake_claude(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         calls.append(model)
         return Result(FAKE, model, 1200, 300)
 
-    monkeypatch.setattr(storage, "get_bytes", lambda key: b"fake image bytes")
+    monkeypatch.setattr(storage, "get_bytes", lambda key, *_: b"fake image bytes")
     monkeypatch.setattr(extractor, "extract", fake_extract)
     return calls
 
@@ -161,7 +161,7 @@ async def test_unreadable_receipt_fails_without_retry(
     async def refuse(image: bytes, media_type: str, model: str) -> Result:
         raise Unreadable("model stopped with max_tokens")
 
-    monkeypatch.setattr(storage, "get_bytes", lambda key: b"blurry")
+    monkeypatch.setattr(storage, "get_bytes", lambda key, *_: b"blurry")
     monkeypatch.setattr(extractor, "extract", refuse)
     tenant_id, headers = tenant
     receipt = await register(client, headers, {})
@@ -199,7 +199,7 @@ async def test_dev_fake_extraction_reaches_review(
 ) -> None:
     monkeypatch.setattr(settings, "anthropic_api_key", "")
     monkeypatch.setattr(settings, "dev_fake_extractor", True)
-    monkeypatch.setattr(storage, "get_bytes", lambda key: b"any photo")
+    monkeypatch.setattr(storage, "get_bytes", lambda key, *_: b"any photo")
     tenant_id, headers = tenant
     receipt = await register(client, headers, {})
     await run_parse(tenant_id, receipt["id"])  # the real extractor would fail here: no key
@@ -410,3 +410,116 @@ async def test_backdated_receipt_does_not_alert(
     )
     assert resp.status_code == 200, resp.text
     assert (await client.get("/v1/alerts", headers=headers)).json()["items"] == []
+
+
+# --- Limits: Claude spend per restaurant and per person, upload size and type ---
+
+
+async def test_monthly_budget_warns_then_refuses(
+    client: AsyncClient,
+    tenant: tuple[UUID, dict[str, str]],
+    fake_claude: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "receipt_parses_per_month", 3)
+    tenant_id, headers = tenant
+    await register(client, headers, {})  # 1 of 3: below the warning line
+    await register(client, headers, {})  # 2 of 3 = 67%
+    await register(client, headers, {})  # 3 of 3: crosses 80%, one alert
+    key = (
+        await client.post(
+            "/v1/receipts/upload-url", json={"content_type": "image/jpeg"}, headers=headers
+        )
+    ).json()["object_key"]
+    refused = await client.post("/v1/receipts", json={"object_key": key}, headers=headers)
+    assert refused.status_code == 429
+    assert int(refused.headers["retry-after"]) > 0  # seconds until the 1st
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, tenant_id)
+        kinds = list(await session.scalars(text("SELECT kind FROM alerts")))
+        assert kinds == ["receipt_budget"]
+        assert await service.parse_usage(session) == (3, 3 * service.EST_TOKENS_PER_PARSE)
+    assert fake_claude == []  # nothing was parsed: the budget is checked before the job
+
+
+async def test_token_budget_counts_real_usage(
+    client: AsyncClient,
+    tenant: tuple[UUID, dict[str, str]],
+    fake_claude: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tenant_id, headers = tenant
+    receipt = await register(client, headers, {})
+    await run_parse(tenant_id, receipt["id"])
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, tenant_id)
+        assert await service.parse_usage(session) == (1, 1200 + 300)  # real, not the estimate
+    monkeypatch.setattr(settings, "receipt_tokens_per_month", 1500 + service.EST_TOKENS_PER_PARSE)
+    await register(client, headers, {})  # exactly at the limit: allowed
+    key = (
+        await client.post(
+            "/v1/receipts/upload-url", json={"content_type": "image/jpeg"}, headers=headers
+        )
+    ).json()["object_key"]
+    assert (
+        await client.post("/v1/receipts", json={"object_key": key}, headers=headers)
+    ).status_code == 429
+
+
+async def test_one_person_cannot_scan_without_pause(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ratelimit, "RECEIPT_USER", ratelimit.Limit("receipt-user", 2, 1 / 60))
+    tenant_id, owner = tenant
+    staff = auth_headers(tenant_id, "staff")
+    for _ in range(2):
+        await register(client, staff, {})
+    key = (
+        await client.post(
+            "/v1/receipts/upload-url", json={"content_type": "image/jpeg"}, headers=staff
+        )
+    ).json()["object_key"]
+    resp = await client.post("/v1/receipts", json={"object_key": key}, headers=staff)
+    assert resp.status_code == 429 and "retry-after" in resp.headers
+    await register(client, owner, {})  # someone else in the same restaurant still can
+
+
+@pytest.mark.parametrize(
+    ("data", "content_type", "reason"),
+    [
+        (b"x" * 2048, "image/jpeg", "File is larger than"),
+        (b"<html>", "text/html", "File is not image/jpeg."),
+    ],
+    ids=["too-large", "wrong-type"],
+)
+async def test_oversized_or_mistyped_upload_never_reaches_claude(
+    client: AsyncClient,
+    tenant: tuple[UUID, dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    data: bytes,
+    content_type: str,
+    reason: str,
+) -> None:
+    """Real storage: a presigned PUT can't cap size, so the worker checks before reading."""
+    calls: list[str] = []
+
+    async def fake_extract(image: bytes, media_type: str, model: str) -> Result:
+        calls.append(model)
+        return Result(FAKE, model, 1, 1)
+
+    monkeypatch.setattr(extractor, "extract", fake_extract)
+    monkeypatch.setattr(storage, "PHOTO_MAX_BYTES", 1024)
+    storage.ensure_bucket()
+    tenant_id, headers = tenant
+    url = "/v1/receipts/upload-url"
+    key = (await client.post(url, json={"content_type": "image/jpeg"}, headers=headers)).json()[
+        "object_key"
+    ]
+    storage.put_bytes(key, data, content_type)  # what a client could PUT with its own headers
+    receipt = (await client.post("/v1/receipts", json={"object_key": key}, headers=headers)).json()
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, tenant_id)
+        await service.parse_receipt(session, {"receipt_id": receipt["id"]})
+    got = (await client.get(f"/v1/receipts/{receipt['id']}", headers=headers)).json()
+    assert got["status"] == "failed" and got["failure_reason"].startswith(reason)
+    assert calls == []

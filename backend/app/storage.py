@@ -84,11 +84,28 @@ def put_bytes(key: str, data: bytes, content_type: str) -> None:
     )
 
 
-def get_bytes(key: str) -> bytes:
-    """Blocking (boto3 is sync): call through asyncio.to_thread."""
-    body: bytes = (
-        _client(settings.s3_endpoint_url).get_object(Bucket=BUCKET, Key=key)["Body"].read()
-    )
+# A presigned PUT can't cap size, so the worker checks before it reads an object into memory
+# (and before a photo goes to Claude). Phones send ~1-4 MB photos; exports are far smaller.
+PHOTO_MAX_BYTES = 10 * 1024 * 1024
+CSV_MAX_BYTES = 20 * 1024 * 1024
+
+
+class Rejected(Exception):
+    """The uploaded object is too large or not the type it was signed for. Permanent."""
+
+
+def get_bytes(key: str, max_bytes: int, content_type: str | None = None) -> bytes:
+    """Blocking (boto3 is sync): call through asyncio.to_thread. Checks the object's size and
+    type from the response headers before reading the body, so an oversized upload never
+    reaches memory."""
+    obj = _client(settings.s3_endpoint_url).get_object(Bucket=BUCKET, Key=key)
+    if obj["ContentLength"] > max_bytes:
+        obj["Body"].close()
+        raise Rejected(f"File is larger than {max_bytes // (1024 * 1024)} MB.")
+    if content_type and obj.get("ContentType") != content_type:
+        obj["Body"].close()
+        raise Rejected(f"File is not {content_type}.")
+    body: bytes = obj["Body"].read()
     return body
 
 
