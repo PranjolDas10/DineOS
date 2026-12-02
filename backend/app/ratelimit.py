@@ -55,6 +55,9 @@ LOGIN_ACCOUNT_IP = Limit("login-account-ip", capacity=5, per_second=1 / 60)
 LOGIN_ACCOUNT = Limit("login-account", capacity=50, per_second=1 / 72)
 LOGIN_IP = Limit("login-ip", capacity=20, per_second=1 / 6)
 KNOWN_IP_DAYS = 90
+# New restaurants per IP: 20, then one every 72 minutes (20 a day). Stops one script from
+# filling the database with tenants; a family-run restaurant signs up once.
+SIGNUP_IP = Limit("signup-ip", capacity=20, per_second=20 / 86400)
 # Reset emails per address: 3, then one every 10 minutes, so nobody can flood a mailbox.
 RESET_ACCOUNT = Limit("reset-account", capacity=3, per_second=1 / 600)
 # Receipt scans per person (each one is a Claude call): a stack of 30 at the end of the week,

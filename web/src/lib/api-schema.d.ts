@@ -109,8 +109,8 @@ export interface paths {
         /**
          * Request Password Reset
          * @description Email a 30-minute reset link if the account exists. Always 202 with no body, and the
-         *     email goes out after the response, so neither the answer nor its timing tells whether the
-         *     email has an account. Limited per IP and per address (no mailbox flooding).
+         *     lookup, the token and the email all happen after the response, so neither the answer nor
+         *     its timing tells whether the email has an account. Limited per IP and per address.
          */
         post: operations["request_password_reset"];
         delete?: never;
@@ -251,7 +251,8 @@ export interface paths {
         put?: never;
         /**
          * Create Invite
-         * @description The link is shown once: only its hash is stored. Valid for 7 days, works once.
+         * @description The link is shown once: only its hash is stored. Valid for 7 days, works once. Emailed
+         *     after the commit (never a link that didn't save) when email is on.
          */
         post: operations["create_invite"];
         delete?: never;
@@ -333,6 +334,28 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Restaurant */
+        get: operations["get_restaurant"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Restaurant
+         * @description Owner only. A time zone change moves every business day, labor day and checklist due
+         *     time from now on; past days keep the dates they were recorded under.
+         */
+        patch: operations["update_restaurant"];
         trace?: never;
     };
     "/v1/suppliers": {
@@ -3178,6 +3201,26 @@ export interface components {
             /** Email */
             email: string;
         };
+        /** RestaurantOut */
+        RestaurantOut: {
+            /** Name */
+            name: string;
+            /** Timezone */
+            timezone: string;
+            /** Currency */
+            currency: string;
+            /** Version */
+            version: number;
+        };
+        /** RestaurantPatch */
+        RestaurantPatch: {
+            /** Name */
+            name?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+            /** Currency */
+            currency?: string | null;
+        };
         /** RoleIn */
         RoleIn: {
             /**
@@ -3343,6 +3386,8 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+            /** Tenant Id */
+            tenant_id?: string | null;
         };
         /** StaffCreate */
         StaffCreate: {
@@ -3352,6 +3397,8 @@ export interface components {
             name: string;
             /** Hourly Rate Cents */
             hourly_rate_cents: number;
+            /** User Id */
+            user_id?: string | null;
         };
         /** StaffOut */
         StaffOut: {
@@ -3366,6 +3413,8 @@ export interface components {
             hourly_rate_cents: number;
             /** Active */
             active: boolean;
+            /** User Id */
+            user_id: string | null;
             /** Version */
             version: number;
             /**
@@ -3387,6 +3436,8 @@ export interface components {
             hourly_rate_cents?: number | null;
             /** Active */
             active?: boolean | null;
+            /** User Id */
+            user_id?: string | null;
         };
         /** StockLevelOut */
         StockLevelOut: {
@@ -4296,6 +4347,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_restaurant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestaurantOut"];
+                };
+            };
+        };
+    };
+    update_restaurant: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestaurantPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestaurantOut"];
                 };
             };
             /** @description Validation Error */

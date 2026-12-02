@@ -35,7 +35,7 @@ const share = (part: number, whole: number) => (whole ? (part / whole) * 100 : 0
 // trend, then where each dollar went per channel, then dishes.
 export default async function ProfitPage({ searchParams }: PageProps<"/">) {
   // Staff don't see money and mostly work on the phone: their web home is the alert list.
-  if ((await me()).role === "staff") redirect("/alerts");
+  if ((await me()).role === "staff") redirect("/get-app");
   const asked = Number((await searchParams).days);
   const days = RANGES.includes(asked) ? asked : 7;
   const client = await api();

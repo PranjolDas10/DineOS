@@ -9,9 +9,10 @@ import { money } from "@/lib/format";
 import { StaffEditor } from "./staff-editor";
 
 type Staff = Schemas["StaffOut"];
+export type Member = { user_id: string; email: string };
 
 /** Who can be scheduled, and what they are paid. Add, change a wage, or archive someone who left. */
-export function StaffPanel({ staff }: { staff: Staff[] }) {
+export function StaffPanel({ staff, members }: { staff: Staff[]; members: Member[] }) {
   const [editing, setEditing] = useState<Staff | "new" | null>(null);
   const active = staff.filter((s) => s.active);
   const archived = staff.filter((s) => !s.active);
@@ -52,7 +53,7 @@ export function StaffPanel({ staff }: { staff: Staff[] }) {
           </ul>
         </details>
       )}
-      {editing && <StaffEditor key={editing === "new" ? "new" : editing.id} person={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <StaffEditor key={editing === "new" ? "new" : editing.id} person={editing === "new" ? null : editing} members={members} taken={staff} onClose={() => setEditing(null)} />}
     </section>
   );
 }

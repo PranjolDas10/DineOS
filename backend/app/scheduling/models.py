@@ -12,6 +12,7 @@ class Staff(Versioned):
     name: Mapped[str]
     hourly_rate_cents: Mapped[int]
     active: Mapped[bool]
+    user_id: Mapped[UUID | None]  # the member who signs in as this person, if linked
 
 
 class Shift(Versioned):

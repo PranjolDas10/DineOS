@@ -26,7 +26,7 @@ export default async function SchedulePage({ searchParams }: PageProps<"/schedul
     await client.GET("/v1/reports/labor-cost", { params: { query: { from: days[0], to: days[6] } } }),
   );
   const tz = labor.timezone; // the restaurant's timezone: every time on this page is local to it
-  const [{ items: shifts }, { items: staff }] = await Promise.all([
+  const [{ items: shifts }, { items: staff }, members] = await Promise.all([
     client
       .GET("/v1/shifts", {
         params: {
@@ -38,6 +38,7 @@ export default async function SchedulePage({ searchParams }: PageProps<"/schedul
       })
       .then(must),
     client.GET("/v1/staff", { params: { query: { limit: 200 } } }).then(must),
+    client.GET("/v1/auth/members").then(must),
   ]);
 
   const week = (offset: number) => `/schedule?week=${addDays(monday, offset)}`;
@@ -76,7 +77,7 @@ export default async function SchedulePage({ searchParams }: PageProps<"/schedul
           laborByDay={Object.fromEntries(labor.days.map((d) => [d.date, d.labor_cents]))}
         />
       )}
-      <StaffPanel staff={staff} />
+      <StaffPanel staff={staff} members={members.map((m) => ({ user_id: m.user_id, email: m.email }))} />
     </div>
   );
 }

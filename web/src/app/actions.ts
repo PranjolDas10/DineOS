@@ -34,6 +34,7 @@ export async function signup(_: string | null, form: FormData): Promise<string |
     currency: String(form.get("currency") ?? "USD"),
     email: String(form.get("email") ?? ""),
     password: String(form.get("password") ?? ""),
+    tenant_id: String(form.get("tenant_id") ?? "") || undefined,
   }).catch(() => null);
   if (response?.status === 409 || response?.status === 422) {
     return (await detail(response)) ?? "Check the fields and try again.";

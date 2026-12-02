@@ -10,13 +10,24 @@ import type { SaveError } from "@/lib/inventory";
 import { uuidv7 } from "@/lib/uuid";
 
 import { createStaff, updateStaff } from "./staff-actions";
+import type { Member } from "./staff-panel";
 
 type Staff = Schemas["StaffOut"];
 
 /** Add or edit one person on the schedule: name and hourly wage. Archiving takes them off the
  * grid but keeps their past shifts and labor cost. On a 412 (someone saved first) Reload closes
  * this stale copy and refetches. */
-export function StaffEditor({ person, onClose }: { person: Staff | null; onClose: () => void }) {
+export function StaffEditor({
+  person,
+  members,
+  taken,
+  onClose,
+}: {
+  person: Staff | null;
+  members: Member[];
+  taken: Staff[];
+  onClose: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   useEffect(() => dialog.current?.showModal(), []);
@@ -24,6 +35,9 @@ export function StaffEditor({ person, onClose }: { person: Staff | null; onClose
   const [id] = useState(() => person?.id ?? uuidv7());
   const [name, setName] = useState(person?.name ?? "");
   const [rate, setRate] = useState(person ? (person.hourly_rate_cents / 100).toFixed(2) : "");
+  const [userId, setUserId] = useState(person?.user_id ?? "");
+  // One schedule row per member: hide members already linked to someone else.
+  const linkable = members.filter((m) => m.user_id === person?.user_id || !taken.some((s) => s.user_id === m.user_id));
   const [error, setError] = useState<SaveError | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -41,7 +55,8 @@ export function StaffEditor({ person, onClose }: { person: Staff | null; onClose
   function save(e: React.FormEvent) {
     e.preventDefault();
     if (cents === null) return;
-    run(() => (person ? updateStaff(person.id, person.version, { name: name.trim(), hourly_rate_cents: cents }) : createStaff(id, name.trim(), cents)));
+    const fields = { name: name.trim(), hourly_rate_cents: cents, user_id: userId || null };
+    run(() => (person ? updateStaff(person.id, person.version, fields) : createStaff(id, fields)));
   }
 
   return (
@@ -77,6 +92,20 @@ export function StaffEditor({ person, onClose }: { person: Staff | null; onClose
               : person
                 ? "Shifts already on the schedule keep the wage they were set with. New shifts use this one."
                 : "What you pay per hour. It turns shifts into labor cost on Profit."}
+          </span>
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Signs in as
+          <select className="field" value={userId} aria-describedby="link-hint" onChange={(e) => setUserId(e.target.value)}>
+            <option value="">Nobody (not on the team yet)</option>
+            {linkable.map((m) => (
+              <option key={m.user_id} value={m.user_id}>
+                {m.email}
+              </option>
+            ))}
+          </select>
+          <span id="link-hint" className="text-sm font-normal text-fg-muted">
+            Links this person to their DineOS login, so the phone app can show them their own shifts.
           </span>
         </label>
         {error && (
