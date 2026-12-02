@@ -39,7 +39,7 @@ export default async function LoginPage() {
       <aside className="hidden place-items-center border-l border-line bg-bg px-12 lg:grid">
         <div className="max-w-md">
           <p className="text-4xl leading-tight font-semibold tracking-tighter text-balance">
-            Know what every plate earns, <span className="text-accent-text">after everything.</span>
+            Know what every plate earns, <span className="text-fg-muted">after everything.</span>
           </p>
           <ul className="mt-10 grid gap-6">
             {POINTS.map(({ icon: Icon, title, text }) => (

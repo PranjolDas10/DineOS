@@ -32,7 +32,7 @@ export function RestaurantSwitcher({
         aria-label={`${name}, ${ROLE[role]}. Switch restaurant`}
         className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-surface-sunken"
       >
-        <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-accent-soft text-sm font-semibold text-accent-text">
+        <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-sunken text-sm font-semibold text-fg">
           {name.slice(0, 1).toUpperCase()}
         </span>
         <span className="min-w-0 flex-1 text-sm">

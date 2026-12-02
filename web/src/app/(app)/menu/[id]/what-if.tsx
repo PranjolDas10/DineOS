@@ -98,7 +98,7 @@ export function WhatIf({
             ) : (
               <>
                 <dt className="eyebrow">A week, if it sells the same {Math.max(Math.round(weeklyPlates), 1)} plates</dt>
-                <dd className={`text-xl font-semibold tabular-nums ${weekly > 0 ? "text-ok" : weekly < 0 ? "text-danger" : ""}`}>
+                <dd className={`text-xl font-semibold tabular-nums ${weekly > 0 ? "text-gain" : weekly < 0 ? "text-danger" : ""}`}>
                   {weekly === 0 ? "No change" : `${weekly > 0 ? "+" : "−"}${moneyWhole(Math.abs(weekly))} kept`}
                 </dd>
                 <dd className="text-sm text-fg-muted">A higher price usually sells a few fewer plates, so read this as the best case.</dd>

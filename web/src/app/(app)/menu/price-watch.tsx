@@ -17,7 +17,7 @@ function Move({ pct }: { pct: number }) {
   const up = pct > 0;
   const Icon = up ? ArrowUpRight : ArrowDownRight;
   return (
-    <span className={`badge ${up ? "bg-danger-bg text-danger" : "bg-ok-bg text-ok"}`}>
+    <span className={`badge ${up ? "bg-danger-bg text-danger" : "text-gain"}`}>
       <Icon aria-hidden className="size-3.5" />
       {up ? "+" : "−"}
       {Math.abs(pct).toFixed(1)}%
@@ -87,7 +87,7 @@ export function PriceWatch({ watch }: { watch: Watch }) {
                       {d.name}
                     </Link>
                   </p>
-                  <p className={`text-right font-medium ${d.weekly_impact_cents > 0 ? "text-danger" : d.weekly_impact_cents < 0 ? "text-ok" : "text-fg-muted"}`}>
+                  <p className={`text-right font-medium ${d.weekly_impact_cents > 0 ? "text-danger" : d.weekly_impact_cents < 0 ? "text-gain" : "text-fg-muted"}`}>
                     {d.weekly_impact_cents === 0
                       ? "No change a week"
                       : `${d.weekly_impact_cents > 0 ? "+" : "−"}${money(Math.abs(d.weekly_impact_cents))} a week`}

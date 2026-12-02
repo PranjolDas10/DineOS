@@ -15,8 +15,8 @@ export const metadata: Metadata = { title: "Orders" };
 
 const UNMATCHED_DAYS = 28;
 const IMPORT_STATUS = {
-  uploaded: { label: "Importing…", icon: LoaderCircle, className: "bg-surface-sunken text-fg-muted" },
-  imported: { label: "Imported", icon: CircleCheck, className: "bg-ok-bg text-ok" },
+  uploaded: { label: "Importing…", icon: LoaderCircle, className: "px-0 text-fg-muted" },
+  imported: { label: "Imported", icon: CircleCheck, className: "px-0 text-fg" },
   failed: { label: "Couldn't import", icon: CircleAlert, className: "bg-danger-bg text-danger" },
 } as const;
 

@@ -7,8 +7,8 @@ import { LoaderCircle, Radio, RefreshCw } from "lucide-react";
 const POLL_MS = 15_000;
 
 const STATES = {
-  connecting: { label: "Connecting…", icon: LoaderCircle, className: "bg-surface-sunken text-fg-muted" },
-  live: { label: "Live", icon: Radio, className: "bg-ok-bg text-ok" },
+  connecting: { label: "Connecting…", icon: LoaderCircle, className: "px-0 text-fg-muted" },
+  live: { label: "Live", icon: Radio, className: "px-0 text-fg" },
   polling: { label: "Reconnecting, checking every 15 s", icon: RefreshCw, className: "bg-warn-bg text-warn" },
 } as const;
 
