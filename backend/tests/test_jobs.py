@@ -93,6 +93,36 @@ async def test_failure_rolls_back_handler_and_retries(make_tenant: MakeTenant) -
     assert tuple(row) == ("failed", 2)  # dead-lettered, kept for inspection
 
 
+async def test_give_up_hook_runs_once_after_the_last_attempt(make_tenant: MakeTenant) -> None:
+    """The hook's writes commit with the failed job; a hook that itself fails still leaves the
+    job failed (not re-claimed in a hot loop)."""
+    tenant, k, k_bad = await make_tenant(), kind(), kind()
+    seen: list[str] = []
+
+    async def note(session: AsyncSession, payload: dict[str, Any], error: str) -> None:
+        seen.append(error)
+        await session.execute(text("INSERT INTO suppliers (name) VALUES ('gave up')"))
+
+    async def broken(session: AsyncSession, payload: dict[str, Any], error: str) -> None:
+        await session.execute(text("INSERT INTO no_such_table VALUES (1)"))
+
+    async def fail(session: AsyncSession, payload: dict[str, Any]) -> None:
+        raise ValueError("down")
+
+    jobs.job(k, on_give_up=note)(fail)
+    jobs.job(k_bad, on_give_up=broken)(fail)
+    for kd in (k, k_bad):
+        job_id = await enqueue(tenant, kd, {})
+        await in_tenant(
+            tenant, "UPDATE jobs SET max_attempts = 1 WHERE id = :id RETURNING id", id=job_id
+        )
+        await jobs.run_once([kd])
+        row = await in_tenant(tenant, "SELECT status, attempts FROM jobs WHERE id = :id", id=job_id)
+        assert tuple(row) == ("failed", 1)
+    assert seen == ["ValueError: down"]
+    assert (await in_tenant(tenant, "SELECT count(*) FROM suppliers"))[0] == 1
+
+
 async def test_concurrent_workers_claim_different_jobs(make_tenant: MakeTenant) -> None:
     """Both handlers block until released. If claiming didn't SKIP LOCKED rows, the second
     worker would wait on the first job's lock and never start: the test would time out."""

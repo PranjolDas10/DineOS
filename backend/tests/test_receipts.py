@@ -239,6 +239,7 @@ async def test_receipt_fails_after_the_last_attempt_and_can_be_retried(
         queued = await session.scalar(
             text("SELECT count(*) FROM jobs WHERE kind = 'parse_receipt' AND status = 'queued'")
         )
+        assert (await service.parse_usage(session))[0] == 2  # the retry is a second model call
     assert queued == 1
 
     monkeypatch.setattr(extractor, "extract", lambda *_: _result())

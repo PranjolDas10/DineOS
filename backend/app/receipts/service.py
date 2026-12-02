@@ -24,11 +24,13 @@ WARN_AT = 0.8  # alert the owner once usage crosses this share of either limit
 
 
 async def parse_usage(session: AsyncSession) -> tuple[int, int]:
-    """(receipts registered, tokens used or estimated) this calendar month, for this tenant."""
+    """(parses started: scans plus retries, tokens used or estimated) this calendar month, for
+    this tenant."""
     row = (
         await session.execute(
             text(
-                "SELECT count(*) AS parses, coalesce(sum(CASE WHEN status = 'uploaded' THEN :est"
+                "SELECT coalesce(sum(parses), 0) AS parses,"
+                " coalesce(sum(CASE WHEN status = 'uploaded' THEN :est"
                 " ELSE coalesce(input_tokens, 0) + coalesce(output_tokens, 0) END), 0) AS tokens"
                 " FROM receipts WHERE created_at >= date_trunc('month', now(), 'UTC')"
             ),
@@ -120,6 +122,7 @@ async def retry_receipt(session: AsyncSession, receipt_id: UUID) -> Receipt:
         )
     await _spend_one_parse(session)
     receipt.status, receipt.failure_reason = "uploaded", None
+    receipt.parses += 1
     receipt.version += 1
     receipt.updated_at = datetime.now(UTC)
     await jobs.enqueue(session, "parse_receipt", {"receipt_id": str(receipt.id)})

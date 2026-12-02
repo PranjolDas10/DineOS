@@ -98,7 +98,11 @@ async def run_once(kinds: Sequence[str] | None = None) -> UUID | None:
             log.exception("job %s (%s) failed, attempt %d", row.id, row.kind, attempts)
             error = f"{type(exc).__name__}: {exc}"[:2000]
             if final and (give_up := _give_up.get(row.kind)):
-                await give_up(session, json.loads(row.payload), error)
+                try:  # its own savepoint: the job is marked failed even if the hook fails
+                    async with session.begin_nested():
+                        await give_up(session, json.loads(row.payload), error)
+                except Exception:
+                    log.exception("give-up hook for job %s (%s) failed", row.id, row.kind)
             await session.execute(
                 text(
                     "UPDATE jobs SET attempts = :a, last_error = :e, status = :s,"
