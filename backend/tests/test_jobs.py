@@ -5,11 +5,14 @@ import uuid
 from typing import Any
 from uuid import UUID
 
+import asyncpg
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from app import jobs
+from app import jobs, worker
+from app.config import MigrationSettings, settings
 from app.db import SessionLocal, set_tenant
 from tests.conftest import MakeTenant
 
@@ -171,3 +174,38 @@ async def test_urgent_kind_runs_before_older_jobs(make_tenant: MakeTenant) -> No
     assert await jobs.run_next([urgent], [slow, urgent]) is not None
     assert await jobs.run_next([urgent], [slow, urgent]) is not None
     assert ran == [urgent, slow]
+
+
+async def test_enqueue_wakes_listeners_and_old_done_jobs_are_pruned(
+    make_tenant: MakeTenant,
+) -> None:
+    """The worker LISTENs instead of only polling: a committed enqueue notifies at once.
+    prune_jobs drops done jobs past the window and keeps recent and failed ones."""
+    tenant, k = await make_tenant(), kind()
+    dsn = make_url(settings.database_url).set(drivername="postgresql")
+    listener = await asyncpg.connect(dsn.render_as_string(hide_password=False))
+    woke = asyncio.Event()
+    await listener.add_listener(worker.WAKE_CHANNEL, lambda *_: woke.set())
+    try:
+        ids = [await enqueue(tenant, k, {}) for _ in range(3)]
+        await asyncio.wait_for(woke.wait(), 2)
+    finally:
+        await listener.close()
+
+    owner = create_async_engine(MigrationSettings().migration_database_url)
+    async with owner.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE jobs SET status = s, updated_at = now() - interval '8 days'"
+                " FROM (VALUES (CAST(:a AS uuid), 'done'), (CAST(:b AS uuid), 'failed')) v(id, s)"
+                " WHERE jobs.id = v.id"
+            ),
+            {"a": ids[0], "b": ids[1]},
+        )
+        await conn.execute(text("UPDATE jobs SET status = 'done' WHERE id = :c"), {"c": ids[2]})
+    await owner.dispose()
+    await worker.prune()
+    left = await in_tenant(
+        tenant, "SELECT array_agg(id ORDER BY id) FROM jobs WHERE id = ANY(:ids)", ids=ids
+    )
+    assert left[0] == sorted(ids[1:])  # old failed and recent done stay

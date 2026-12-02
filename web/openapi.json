@@ -2713,6 +2713,67 @@
         }
       }
     },
+    "/v1/menu-items/{item_id}/insights": {
+      "get": {
+        "tags": [
+          "menu"
+        ],
+        "summary": "Dish Insights",
+        "description": "The dish page's numbers in one call: sales are read once for both reports, and only\nthis dish's rows come back (a kind is relative, so the matrix is still computed whole).",
+        "operationId": "dish_insights",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 90,
+              "minimum": 1,
+              "default": 28,
+              "title": "Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DishInsights"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/reports/menu-matrix": {
       "get": {
         "tags": [
@@ -3616,6 +3677,65 @@
         }
       }
     },
+    "/v1/shifts/mine": {
+      "get": {
+        "tags": [
+          "scheduling"
+        ],
+        "summary": "My Shifts",
+        "description": "The signed-in member's shifts overlapping [start, end) (at most 31 days), through the\nstaff record linked to them (staff.user_id). Empty when no staff record is linked.",
+        "operationId": "my_shifts",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyShiftList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/checklists/templates": {
       "post": {
         "tags": [
@@ -3808,7 +3928,7 @@
           "checklists"
         ],
         "summary": "Today",
-        "description": "Runs for a business day (default: today, restaurant time). Creates them if the daily\njob hasn't yet, and re-seeds the daily job chain if it ever broke.",
+        "description": "Runs for a business day (default: today, restaurant time). Read-only: the daily job\ncreates the runs at local midnight, and template writes create today's at once.",
         "operationId": "today",
         "security": [
           {
@@ -4149,6 +4269,33 @@
             }
           }
         }
+      }
+    },
+    "/v1/alerts/unread-count": {
+      "get": {
+        "tags": [
+          "alerts"
+        ],
+        "summary": "Unread Count",
+        "description": "The badge in the layout: a number, not a page of alerts to count. Same visibility rule\nas the list (staff don't see price alerts).",
+        "operationId": "unread_count",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadCount"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/v1/alerts/{alert_id}/read": {
@@ -6536,6 +6683,54 @@
         "title": "DishIngredient",
         "description": "One raw ingredient in a plate. `via` names the sub-recipe it arrives in (null when the\ndish's own recipe uses it directly), so the same ingredient can appear once per route."
       },
+      "DishInsights": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "units_sold": {
+            "type": "string",
+            "title": "Units Sold"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "star",
+                  "plowhorse",
+                  "puzzle",
+                  "dog"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "price_watch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DishImpact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "units_sold",
+          "kind",
+          "price_watch"
+        ],
+        "title": "DishInsights",
+        "description": "One dish's slice of the menu reports (the dish page): plates sold, its matrix kind\n(relative to the whole menu), and its price-watch row when an ingredient price moved."
+      },
       "DishProfit": {
         "properties": {
           "revenue_cents": {
@@ -8361,6 +8556,79 @@
           "movements"
         ],
         "title": "MovementsIn"
+      },
+      "MyShiftList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MyShiftOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "MyShiftList"
+      },
+      "MyShiftOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "staff_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Staff Id"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "staff_id",
+          "starts_at",
+          "ends_at",
+          "note",
+          "role"
+        ],
+        "title": "MyShiftOut",
+        "description": "A shift as the person working it sees it: no pay rate (money is managers' only)."
       },
       "Onboarding": {
         "properties": {
@@ -11452,6 +11720,19 @@
         ],
         "title": "UnmatchedSales",
         "description": "Sold items with no menu item since `since`: their sales have no food cost attached."
+      },
+      "UnreadCount": {
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "title": "Unread"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unread"
+        ],
+        "title": "UnreadCount"
       },
       "UploadUrlIn": {
         "properties": {

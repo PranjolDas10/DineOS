@@ -7,11 +7,12 @@ from pydantic import AwareDatetime
 
 from app import crud
 from app.api import Limit, Page, etag, if_match
-from app.auth.service import Managers, TenantSession
+from app.auth.service import Claims, Managers, TenantSession
 from app.scheduling import service
 from app.scheduling.models import Shift, Staff
 from app.scheduling.schemas import (
     LaborReport,
+    MyShiftList,
     ShiftCreate,
     ShiftList,
     ShiftOut,
@@ -23,6 +24,8 @@ from app.scheduling.schemas import (
 
 # Money (costs, sales, wages): owners and managers only.
 router = APIRouter(prefix="/v1", tags=["scheduling"], dependencies=[Managers])
+# Any member: their own shifts, without pay.
+mine_router = APIRouter(prefix="/v1", tags=["scheduling"])
 IfMatch = Annotated[int, Depends(if_match)]
 
 
@@ -70,6 +73,18 @@ async def list_shifts(
     session: TenantSession,
 ) -> Any:
     return {"items": await service.list_shifts(session, start, end)}
+
+
+@mine_router.get("/shifts/mine", response_model=MyShiftList)
+async def my_shifts(
+    start: Annotated[AwareDatetime, Query()],
+    end: Annotated[AwareDatetime, Query()],
+    claims: Claims,
+    session: TenantSession,
+) -> Any:
+    """The signed-in member's shifts overlapping [start, end) (at most 31 days), through the
+    staff record linked to them (staff.user_id). Empty when no staff record is linked."""
+    return {"items": await service.list_shifts(session, start, end, UUID(claims["sub"]))}
 
 
 @router.patch("/shifts/{shift_id}", response_model=ShiftOut)

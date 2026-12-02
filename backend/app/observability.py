@@ -5,13 +5,16 @@
 - Metrics are served on a separate internal port (METRICS_PORT), never on the public API.
 """
 
+import atexit
 import json
 import logging
+import queue
 import re
 import time
 import uuid
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from logging.handlers import QueueHandler, QueueListener
 from typing import Any
 
 from prometheus_client import Counter, Histogram, start_http_server
@@ -39,7 +42,8 @@ class JsonFormatter(logging.Formatter):
             "level": record.levelname,
             "logger": record.name,
             "msg": record.getMessage(),
-            "request_id": request_id.get(),
+            # Captured when the line was logged (the writer thread has no request context).
+            "request_id": record.__dict__.get("request_id", request_id.get()),
             **getattr(record, "fields", {}),  # log.info("...", extra={"fields": {...}})
         }
         if record.exc_info:
@@ -47,11 +51,30 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(entry, default=str)
 
 
+class _ContextQueueHandler(QueueHandler):
+    """Hands the record to the writer thread with its request id, unformatted: formatting
+    and the write to stdout happen off the event loop."""
+
+    def prepare(self, record: logging.LogRecord) -> logging.LogRecord:
+        record.request_id = request_id.get()
+        return record
+
+
+_listener: QueueListener | None = None
+
+
 def setup_logging(level: int = logging.INFO) -> None:
-    """JSON lines on stdout (12-factor: the platform collects stdout)."""
-    handler = logging.StreamHandler()
-    handler.setFormatter(JsonFormatter())
-    logging.basicConfig(level=level, handlers=[handler], force=True)
+    """JSON lines on stdout (12-factor: the platform collects stdout), written by a thread."""
+    global _listener
+    if _listener is not None:
+        _listener.stop()
+    out = logging.StreamHandler()
+    out.setFormatter(JsonFormatter())
+    q: queue.SimpleQueue[logging.LogRecord] = queue.SimpleQueue()
+    _listener = QueueListener(q, out)
+    _listener.start()
+    atexit.register(_listener.stop)  # flush what is queued on exit
+    logging.basicConfig(level=level, handlers=[_ContextQueueHandler(q)], force=True)
     for name in ("uvicorn", "uvicorn.error"):  # route uvicorn's own lines through JSON too
         logging.getLogger(name).handlers.clear()
         logging.getLogger(name).propagate = True

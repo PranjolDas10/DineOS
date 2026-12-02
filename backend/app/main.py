@@ -27,6 +27,7 @@ from app.orders.customers_router import router as customers_router
 from app.orders.router import router as orders_router
 from app.push.router import router as push_router
 from app.receipts.router import router as receipts_router
+from app.scheduling.router import mine_router as my_shifts_router
 from app.scheduling.router import router as scheduling_router
 
 
@@ -63,6 +64,7 @@ app.include_router(inventory_router)
 app.include_router(menu_router)
 app.include_router(receipts_router)
 app.include_router(scheduling_router)
+app.include_router(my_shifts_router)
 app.include_router(checklists_router)
 app.include_router(alerts_router)
 app.include_router(orders_router)

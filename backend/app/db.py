@@ -11,8 +11,12 @@ from app.config import settings
 
 # JIT off: it pays off for long analytic queries, but here it fires when the planner overestimates
 # one tenant's rows (statistics are global) and spends 100-300 ms compiling a 10 ms query.
+# No pre-ping (an extra round trip on every checkout): connections are recycled after 30 min
+# instead, and a connection that died anyway fails one request and the pool is invalidated.
 engine = create_async_engine(
-    settings.database_url, pool_pre_ping=True, connect_args={"server_settings": {"jit": "off"}}
+    settings.database_url,
+    pool_recycle=1800,
+    connect_args={"server_settings": {"jit": "off"}},
 )
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 

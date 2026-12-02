@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import MigrationSettings
 from app.db import SessionLocal, set_tenant
-from tests.conftest import MakeTenant, auth_headers
+from tests.conftest import MakeTenant, auth_headers, role_user
 
 pytestmark = pytest.mark.anyio
 at = datetime.fromisoformat
@@ -182,3 +182,35 @@ async def test_shift_role_is_kept_unless_sent(
     assert cleared.json()["role"] is None
     blank = await client.patch(url, json={**times, "role": " "}, headers={**h, "If-Match": '"3"'})
     assert blank.status_code == 422
+
+
+async def test_staff_see_only_their_own_shifts(
+    client: AsyncClient, tenant: tuple[UUID, dict[str, str]]
+) -> None:
+    tenant_id, h = tenant
+    me = await client.post(
+        "/v1/staff",
+        json={
+            "name": "Priya",
+            "hourly_rate_cents": 1800,
+            "user_id": str(role_user(tenant_id, "staff")),
+        },
+        headers=h,
+    )
+    assert me.status_code == 201, me.text
+    other = await staff(client, h, "Raj")
+    mine = await shift(client, h, me.json()["id"], "2026-10-20T20:00Z", "2026-10-21T04:00Z")
+    await shift(client, h, other["id"], "2026-10-20T20:00Z", "2026-10-21T04:00Z")
+    week = {"start": "2026-10-19T00:00Z", "end": "2026-10-26T00:00Z"}
+
+    resp = await client.get(
+        "/v1/shifts/mine", params=week, headers=auth_headers(tenant_id, "staff")
+    )
+    assert resp.status_code == 200
+    [only] = resp.json()["items"]
+    assert only["id"] == mine.json()["id"] and "hourly_rate_cents" not in only
+    # A member with no linked staff record has no shifts; managers still use /v1/shifts.
+    manager = auth_headers(tenant_id, "manager")
+    assert (await client.get("/v1/shifts/mine", params=week, headers=manager)).json()["items"] == []
+    staff_h = auth_headers(tenant_id, "staff")
+    assert (await client.get("/v1/shifts", params=week, headers=staff_h)).status_code == 403

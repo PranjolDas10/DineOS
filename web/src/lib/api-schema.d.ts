@@ -800,6 +800,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/menu-items/{item_id}/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dish Insights
+         * @description The dish page's numbers in one call: sales are read once for both reports, and only
+         *     this dish's rows come back (a kind is relative, so the matrix is still computed whole).
+         */
+        get: operations["dish_insights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/reports/menu-matrix": {
         parameters: {
             query?: never;
@@ -1014,6 +1035,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/shifts/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Shifts
+         * @description The signed-in member's shifts overlapping [start, end) (at most 31 days), through the
+         *     staff record linked to them (staff.user_id). Empty when no staff record is linked.
+         */
+        get: operations["my_shifts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/checklists/templates": {
         parameters: {
             query?: never;
@@ -1061,8 +1103,8 @@ export interface paths {
         };
         /**
          * Today
-         * @description Runs for a business day (default: today, restaurant time). Creates them if the daily
-         *     job hasn't yet, and re-seeds the daily job chain if it ever broke.
+         * @description Runs for a business day (default: today, restaurant time). Read-only: the daily job
+         *     creates the runs at local midnight, and template writes create today's at once.
          */
         get: operations["today"];
         put?: never;
@@ -1165,6 +1207,27 @@ export interface paths {
          *     ponytail: no cursor; the Today screen shows the latest few.
          */
         get: operations["list_alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/alerts/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unread Count
+         * @description The badge in the layout: a number, not a page of alerts to count. Same visibility rule
+         *     as the list (staff don't see price alerts).
+         */
+        get: operations["unread_count"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2095,6 +2158,20 @@ export interface components {
             /** Share Pct */
             share_pct: string | null;
         };
+        /**
+         * DishInsights
+         * @description One dish's slice of the menu reports (the dish page): plates sold, its matrix kind
+         *     (relative to the whole menu), and its price-watch row when an ingredient price moved.
+         */
+        DishInsights: {
+            /** Days */
+            days: number;
+            /** Units Sold */
+            units_sold: string;
+            /** Kind */
+            kind: ("star" | "plowhorse" | "puzzle" | "dog") | null;
+            price_watch: components["schemas"]["DishImpact"] | null;
+        };
         /** DishProfit */
         DishProfit: {
             /** Revenue Cents */
@@ -2729,6 +2806,41 @@ export interface components {
         MovementsIn: {
             /** Movements */
             movements: components["schemas"]["MovementIn"][];
+        };
+        /** MyShiftList */
+        MyShiftList: {
+            /** Items */
+            items: components["schemas"]["MyShiftOut"][];
+        };
+        /**
+         * MyShiftOut
+         * @description A shift as the person working it sees it: no pay rate (money is managers' only).
+         */
+        MyShiftOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Staff Id
+             * Format: uuid
+             */
+            staff_id: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Note */
+            note: string | null;
+            /** Role */
+            role: string | null;
         };
         /** Onboarding */
         Onboarding: {
@@ -3760,6 +3872,11 @@ export interface components {
             since: string;
             /** Items */
             items: components["schemas"]["UnmatchedItem"][];
+        };
+        /** UnreadCount */
+        UnreadCount: {
+            /** Unread */
+            unread: number;
         };
         /** UploadUrlIn */
         UploadUrlIn: {
@@ -5594,6 +5711,39 @@ export interface operations {
             };
         };
     };
+    dish_insights: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DishInsights"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     menu_matrix: {
         parameters: {
             query?: {
@@ -6120,6 +6270,38 @@ export interface operations {
             };
         };
     };
+    my_shifts: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyShiftList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_templates: {
         parameters: {
             query?: {
@@ -6416,6 +6598,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unread_count: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadCount"];
                 };
             };
         };

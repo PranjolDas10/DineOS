@@ -2,6 +2,7 @@
 proxies file bytes: clients upload straight to storage with a presigned PUT URL, and the
 worker reads the object back. Keys always start with "<tenant_id>/"."""
 
+import functools
 import re
 import time
 import uuid
@@ -50,6 +51,7 @@ def media_type(key: str) -> str:
     return PHOTO_TYPES[key.rsplit(".", 1)[-1]]
 
 
+@functools.cache  # one client per endpoint: building one costs ~5 ms, signing with it ~0.1 ms
 def _client(endpoint: str) -> Any:
     # Path-style addressing: local S3 servers serve buckets at /bucket, not bucket.host.
     return boto3.client(

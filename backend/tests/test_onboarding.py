@@ -325,6 +325,8 @@ async def test_owner_manages_roles_and_removal_ends_sessions(
 # route fails this test until someone decides which side it belongs on.
 STAFF_ROUTES = {
     ("GET", "/v1/alerts"),
+    ("GET", "/v1/alerts/unread-count"),
+    ("GET", "/v1/shifts/mine"),
     ("POST", "/v1/alerts/{alert_id}/read"),
     ("POST", "/v1/auth/login"),
     ("POST", "/v1/auth/signup"),
@@ -419,6 +421,14 @@ async def test_staff_dont_see_price_alerts(client: AsyncClient, make_tenant: Mak
         for role in ("staff", "manager")
     }
     assert kinds == {"staff": ["low_stock"], "manager": ["low_stock", "price_change"]}
+    # The layout badge counts with the same rule.
+    counts = {
+        role: (await client.get("/v1/alerts/unread-count", headers=auth_headers(tid, role))).json()[
+            "unread"
+        ]
+        for role in ("staff", "manager")
+    }
+    assert counts == {"staff": 1, "manager": 2}
 
 
 async def test_removed_from_every_restaurant_cannot_sign_in(

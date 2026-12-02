@@ -15,11 +15,10 @@ import { ThemeToggle } from "./theme-toggle";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const [me, unread] = await Promise.all([
     whoAmI(),
-    // The badge is a nicety: if alerts fail to load, show no count instead of breaking every page.
-    // shortcut: counts a page of 100; add a count endpoint if a restaurant ever has more unread.
+    // The badge is a nicety: if the count fails to load, show none instead of breaking every page.
     api()
-      .then((client) => client.GET("/v1/alerts", { params: { query: { unread: true, limit: 100 } } }))
-      .then((result) => result.data?.items.length ?? 0),
+      .then((client) => client.GET("/v1/alerts/unread-count"))
+      .then((result) => result.data?.unread ?? 0),
   ]);
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">

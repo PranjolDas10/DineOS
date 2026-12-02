@@ -11,6 +11,7 @@ from app.menu import service
 from app.menu.models import MenuItem, Recipe
 from app.menu.schemas import (
     DishCost,
+    DishInsights,
     FoodCostReport,
     LineIn,
     LineOut,
@@ -157,6 +158,26 @@ async def margin_watch(
     since = datetime.now(UTC) - timedelta(days=days)
     sold = await orders.units_sold(session, since)
     return await service.margin_watch(session, since, days, sold)
+
+
+@router.get("/menu-items/{item_id}/insights", response_model=DishInsights)
+async def dish_insights(
+    item_id: UUID, session: TenantSession, days: Annotated[int, Query(ge=1, le=90)] = 28
+) -> Any:
+    """The dish page's numbers in one call: sales are read once for both reports, and only
+    this dish's rows come back (a kind is relative, so the matrix is still computed whole)."""
+    await crud.get_or_404(session, MenuItem, item_id)
+    since = datetime.now(UTC) - timedelta(days=days)
+    sold = await orders.units_sold(session, since)
+    watch = await service.margin_watch(session, since, days, sold)
+    matrix = await service.menu_matrix(session, days, sold)
+    placed = next((d for d in matrix["dishes"] if d["menu_item_id"] == item_id), None)
+    return {
+        "days": days,
+        "units_sold": sold.get(item_id, 0),
+        "kind": placed["kind"] if placed else None,
+        "price_watch": next((d for d in watch["dishes"] if d["menu_item_id"] == item_id), None),
+    }
 
 
 @router.get("/reports/menu-matrix", response_model=MenuMatrix)
