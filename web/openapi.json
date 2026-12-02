@@ -1689,6 +1689,53 @@
         }
       }
     },
+    "/v1/recipes/preview-cost": {
+      "post": {
+        "tags": [
+          "menu"
+        ],
+        "summary": "Preview Recipe Cost",
+        "description": "What this recipe would cost as typed. Writes nothing.",
+        "operationId": "preview_recipe_cost",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipePreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipePreviewOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/recipes/{recipe_id}": {
       "get": {
         "tags": [
@@ -4994,12 +5041,17 @@
           "commission_bps": {
             "type": "integer",
             "title": "Commission Bps"
+          },
+          "fixed_fee_cents": {
+            "type": "integer",
+            "title": "Fixed Fee Cents"
           }
         },
         "type": "object",
         "required": [
           "channel",
-          "commission_bps"
+          "commission_bps",
+          "fixed_fee_cents"
         ],
         "title": "ChannelFee"
       },
@@ -5011,6 +5063,14 @@
             "minimum": 0.0,
             "title": "Commission Bps",
             "description": "30% = 3000"
+          },
+          "fixed_fee_cents": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Fixed Fee Cents",
+            "description": "Flat charge per order, on top of the commission",
+            "default": 0
           }
         },
         "type": "object",
@@ -6077,6 +6137,17 @@
             "type": "string",
             "title": "Name"
           },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
           "recipe_id": {
             "anyOf": [
               {
@@ -6147,6 +6218,7 @@
         "required": [
           "menu_item_id",
           "name",
+          "category",
           "recipe_id",
           "price_cents",
           "cost_cents",
@@ -7432,6 +7504,19 @@
             ],
             "title": "Portion Qty",
             "default": "1"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
           }
         },
         "type": "object",
@@ -7472,6 +7557,17 @@
             "type": "string",
             "title": "Portion Qty"
           },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -7494,6 +7590,7 @@
           "price_cents",
           "recipe_id",
           "portion_qty",
+          "category",
           "version",
           "created_at",
           "updated_at"
@@ -7553,6 +7650,19 @@
               }
             ],
             "title": "Portion Qty"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
           }
         },
         "type": "object",
@@ -9171,6 +9281,106 @@
           "updated_at"
         ],
         "title": "RecipeOut"
+      },
+      "RecipePreviewIn": {
+        "properties": {
+          "recipe_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          },
+          "yield_qty": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Yield Qty"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineIn"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "yield_qty",
+          "lines"
+        ],
+        "title": "RecipePreviewIn",
+        "description": "A recipe as typed, not yet saved. recipe_id = the saved recipe it would replace (so a\nsub-recipe loop through it is caught); omit for a new one."
+      },
+      "RecipePreviewOut": {
+        "properties": {
+          "total_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cents"
+          },
+          "per_unit_cents": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Unit Cents"
+          },
+          "unpriced_ingredient_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Unpriced Ingredient Ids"
+          },
+          "line_costs": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Line Costs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_cents",
+          "per_unit_cents",
+          "unpriced_ingredient_ids",
+          "line_costs"
+        ],
+        "title": "RecipePreviewOut",
+        "description": "Null means unknown (an ingredient has no price yet). line_costs lines up with the input."
       },
       "RecipeUpdate": {
         "properties": {

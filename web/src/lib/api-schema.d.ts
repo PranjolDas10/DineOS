@@ -472,6 +472,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/recipes/preview-cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Recipe Cost
+         * @description What this recipe would cost as typed. Writes nothing.
+         */
+        post: operations["preview_recipe_cost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/recipes/{recipe_id}": {
         parameters: {
             query?: never;
@@ -1441,6 +1461,8 @@ export interface components {
             channel: string;
             /** Commission Bps */
             commission_bps: number;
+            /** Fixed Fee Cents */
+            fixed_fee_cents: number;
         };
         /** ChannelFeeIn */
         ChannelFeeIn: {
@@ -1449,6 +1471,12 @@ export interface components {
              * @description 30% = 3000
              */
             commission_bps: number;
+            /**
+             * Fixed Fee Cents
+             * @description Flat charge per order, on top of the commission
+             * @default 0
+             */
+            fixed_fee_cents: number;
         };
         /** ChannelProfit */
         ChannelProfit: {
@@ -1860,6 +1888,8 @@ export interface components {
             menu_item_id: string;
             /** Name */
             name: string;
+            /** Category */
+            category: string | null;
             /** Recipe Id */
             recipe_id: string | null;
             /** Price Cents */
@@ -2323,6 +2353,8 @@ export interface components {
              * @default 1
              */
             portion_qty: number | string;
+            /** Category */
+            category?: string | null;
         };
         /** MenuItemOut */
         MenuItemOut: {
@@ -2339,6 +2371,8 @@ export interface components {
             recipe_id: string | null;
             /** Portion Qty */
             portion_qty: string;
+            /** Category */
+            category: string | null;
             /** Version */
             version: number;
             /**
@@ -2362,6 +2396,8 @@ export interface components {
             recipe_id?: string | null;
             /** Portion Qty */
             portion_qty?: number | string | null;
+            /** Category */
+            category?: string | null;
         };
         /**
          * MenuMatrix
@@ -2914,6 +2950,33 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * RecipePreviewIn
+         * @description A recipe as typed, not yet saved. recipe_id = the saved recipe it would replace (so a
+         *     sub-recipe loop through it is caught); omit for a new one.
+         */
+        RecipePreviewIn: {
+            /** Recipe Id */
+            recipe_id?: string | null;
+            /** Yield Qty */
+            yield_qty: number | string;
+            /** Lines */
+            lines: components["schemas"]["LineIn"][];
+        };
+        /**
+         * RecipePreviewOut
+         * @description Null means unknown (an ingredient has no price yet). line_costs lines up with the input.
+         */
+        RecipePreviewOut: {
+            /** Total Cents */
+            total_cents: number | null;
+            /** Per Unit Cents */
+            per_unit_cents: string | null;
+            /** Unpriced Ingredient Ids */
+            unpriced_ingredient_ids: string[];
+            /** Line Costs */
+            line_costs: (number | null)[];
         };
         /** RecipeUpdate */
         RecipeUpdate: {
@@ -4517,6 +4580,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecipeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_recipe_cost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipePreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipePreviewOut"];
                 };
             };
             /** @description Validation Error */

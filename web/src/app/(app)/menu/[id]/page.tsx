@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, ChevronLeft, CircleHelp } from "lucide-react";
+import { ArrowRight, ChevronLeft, CircleHelp, Pencil } from "lucide-react";
 
 import { api, must } from "@/lib/api";
 import { amount, money } from "@/lib/format";
@@ -25,13 +25,15 @@ function quantity(qty: string, unit: string) {
 export default async function DishPage({ params }: PageProps<"/menu/[id]">) {
   const { id } = await params;
   const client = await api();
-  const [result, watch, matrix] = await Promise.all([
+  const [result, item, watch, matrix] = await Promise.all([
     client.GET("/v1/menu-items/{item_id}/cost", { params: { path: { item_id: id } } }),
+    client.GET("/v1/menu-items/{item_id}", { params: { path: { item_id: id } } }),
     client.GET("/v1/reports/margin-watch").then(must),
     client.GET("/v1/reports/menu-matrix").then(must),
   ]);
   if ([404, 422].includes(result.response.status)) notFound(); // unknown id, or not an id at all
   const dish = must(result);
+  const { recipe_id: recipeId, category } = must(item);
   const moved = watch.dishes.find((d) => d.menu_item_id === dish.menu_item_id);
   const placed = matrix.dishes.find((d) => d.menu_item_id === dish.menu_item_id);
   const sold = Number(placed?.units_sold ?? 0);
@@ -53,6 +55,17 @@ export default async function DishPage({ params }: PageProps<"/menu/[id]">) {
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold">{dish.name}</h1>
           {placed?.kind && <span className="badge border border-line text-fg">{KINDS[placed.kind].title.replace(/s$/, "")}</span>}
+          {category && <span className="text-fg-muted">{category}</span>}
+          <span className="flex-1" />
+          {recipeId && (
+            <Link href={`/recipes/${recipeId}`} className="btn-secondary min-h-9 text-sm">
+              Edit recipe
+            </Link>
+          )}
+          <Link href={`/menu/${id}/edit`} className="btn-secondary min-h-9 text-sm">
+            <Pencil aria-hidden className="size-4" />
+            Edit dish
+          </Link>
         </div>
         <p className="max-w-[65ch] text-fg-muted">
           {dish.recipe_name ? `One plate of ${dish.recipe_name}, at today's ingredient prices.` : "No recipe is linked to this dish yet."}{" "}
@@ -92,11 +105,21 @@ export default async function DishPage({ params }: PageProps<"/menu/[id]">) {
             </h2>
             <p className="text-fg-muted">
               {!dish.recipe_name
-                ? "Link a recipe to it and the cost appears here."
+                ? "Give it a recipe and the cost appears here."
                 : unpriced.length
-                  ? `No price yet for ${unpriced.join(", ")}. Check a receipt that includes ${unpriced.length === 1 ? "it" : "them"} and the cost fills in.`
+                  ? `No price yet for ${unpriced.join(", ")}. Check a receipt that includes ${unpriced.length === 1 ? "it" : "them"}, or add a price on the ingredient, and the cost fills in.`
                   : `${dish.empty_recipes.join(", ")} ${dish.empty_recipes.length === 1 ? "has" : "have"} no ingredients entered yet.`}
             </p>
+            {!dish.recipe_name && (
+              <Link href={`/menu/${id}/edit`} className="btn-primary mt-3">
+                Add a recipe
+              </Link>
+            )}
+            {dish.recipe_name && !unpriced.length && recipeId && (
+              <Link href={`/recipes/${recipeId}`} className="btn-primary mt-3">
+                Add ingredients
+              </Link>
+            )}
           </div>
         </section>
       )}
