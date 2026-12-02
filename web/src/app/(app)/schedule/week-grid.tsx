@@ -35,9 +35,6 @@ export function WeekGrid({
       .filter((s) => s.staff_id === staffId && zoned(s.starts_at, tz).day === day)
       .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
 
-  if (staff.length === 0) {
-    return <p className="text-fg-muted">No active staff yet. Add staff through the API to build a schedule.</p>;
-  }
   return (
     <>
       <div className="panel overflow-x-auto">

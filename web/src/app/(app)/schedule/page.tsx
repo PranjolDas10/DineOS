@@ -6,6 +6,7 @@ import { api, me, must } from "@/lib/api";
 import { moneyWhole } from "@/lib/format";
 import { addDays, mondayOf, zonedToUtc } from "@/lib/time";
 
+import { StaffPanel } from "./staff-panel";
 import { WeekGrid } from "./week-grid";
 
 export const metadata: Metadata = { title: "Schedule" };
@@ -66,13 +67,16 @@ export default async function SchedulePage({ searchParams }: PageProps<"/schedul
           </Link>
         </nav>
       </div>
-      <WeekGrid
-        days={days}
-        tz={tz}
-        staff={staff.filter((s) => s.active)}
-        shifts={shifts}
-        laborByDay={Object.fromEntries(labor.days.map((d) => [d.date, d.labor_cents]))}
-      />
+      {staff.some((s) => s.active) && (
+        <WeekGrid
+          days={days}
+          tz={tz}
+          staff={staff.filter((s) => s.active)}
+          shifts={shifts}
+          laborByDay={Object.fromEntries(labor.days.map((d) => [d.date, d.labor_cents]))}
+        />
+      )}
+      <StaffPanel staff={staff} />
     </div>
   );
 }

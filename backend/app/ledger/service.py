@@ -106,10 +106,18 @@ async def post_order(session: AsyncSession, payload: dict[str, Any]) -> None:
         return  # reversing the last sale is the whole posting: a cancelled order earns nothing
 
     tz = ZoneInfo(await session.scalar(text("SELECT timezone FROM tenants")))
-    bps = await session.scalar(
-        text("SELECT commission_bps FROM channel_fees WHERE channel = :c"), {"c": order["channel"]}
+    fee = (
+        await session.execute(
+            text("SELECT commission_bps, fixed_fee_cents FROM channel_fees WHERE channel = :c"),
+            {"c": order["channel"]},
+        )
+    ).one_or_none()
+    entries, complete = sale_entries(
+        order,
+        fee.commission_bps if fee else 0,
+        await menu.portion_costs(session),
+        fee.fixed_fee_cents if fee else 0,
     )
-    entries, complete = sale_entries(order, bps or 0, await menu.portion_costs(session))
     await _post(
         session,
         "sale",

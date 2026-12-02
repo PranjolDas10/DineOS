@@ -18,10 +18,11 @@ const FACTORS: Record<string, [base: string, factor: number]> = {
 
 /** The amount in the base unit, or null when the receipt's unit can't be converted on its own
  * (a "case" or "bag" holds whatever the supplier packs, so only the owner knows). */
-export function toBase(quantity: number, unit: string, baseUnit: string): number | null {
+export function toBase(quantity: number, unit: string, baseUnit: string, digits = 1): number | null {
   const known = FACTORS[unit.trim().toLowerCase()];
   if (!known || known[0] !== baseUnit || !(quantity > 0)) return null;
-  return Math.round(quantity * known[1] * 10) / 10;
+  const scale = 10 ** digits;
+  return Math.round(quantity * known[1] * scale) / scale;
 }
 
 /** An ingredient whose whole name appears in the receipt line ("Heavy cream 36%" -> Cream).
