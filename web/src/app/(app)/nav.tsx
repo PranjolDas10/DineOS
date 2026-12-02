@@ -116,7 +116,7 @@ export function TabBar({ role, logout, theme }: { role: Role; logout: () => Prom
   const links = groupsFor(role).flatMap((g) => g.links);
   const tabs = TABS[role].flatMap((href) => links.filter((l) => l.href === href));
   const inMore = !tabs.some((t) => isCurrent(t.href, pathname));
-  // A link in the sheet navigates; close the sheet once the new page is there.
+  // A tapped link closes the sheet; so does any other navigation (Back) while it is open.
   useEffect(() => sheet.current?.close(), [pathname]);
 
   return (
@@ -161,6 +161,7 @@ export function TabBar({ role, logout, theme }: { role: Role; logout: () => Prom
                     <Link
                       href={href}
                       aria-current={isCurrent(href, pathname) ? "page" : undefined}
+                      onClick={() => sheet.current?.close()}
                       className="flex min-h-12 items-center gap-3 rounded-md px-2 font-medium transition-colors active:bg-surface-sunken aria-[current=page]:bg-surface-sunken"
                     >
                       <Icon aria-hidden className="size-5 text-fg-muted" />
