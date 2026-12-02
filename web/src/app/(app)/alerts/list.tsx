@@ -1,7 +1,7 @@
 "use client";
 
-import { useOptimistic } from "react";
-import { ArrowRight, Bell, BellOff, CheckCheck, ClipboardList, Package, ScanLine, Tags, type LucideIcon } from "lucide-react";
+import { useOptimistic, useState } from "react";
+import { ArrowRight, Bell, CircleAlert, BellOff, CheckCheck, ClipboardList, Package, ScanLine, Tags, type LucideIcon } from "lucide-react";
 
 import Link from "@/components/link";
 import type { Schemas } from "@/lib/api";
@@ -22,6 +22,7 @@ const when = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", 
 export function AlertsList({ items: loaded }: { items: Schemas["AlertOut"][] }) {
   const [items, readAll] = useOptimistic(loaded, (current) => current.map((a) => ({ ...a, read_at: a.read_at ?? new Date().toISOString() })));
   const unread = items.filter((a) => a.read_at === null).length;
+  const [failed, setFailed] = useState(false);
 
   return (
     <div className="mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0 [&>*]:max-w-3xl">
@@ -36,8 +37,9 @@ export function AlertsList({ items: loaded }: { items: Schemas["AlertOut"][] }) 
         {unread > 0 && (
           <form
             action={async () => {
+              setFailed(false);
               readAll(null);
-              await markAllRead();
+              setFailed((await markAllRead()) > 0);
             }}
           >
             <button type="submit" className="btn-secondary min-h-9 text-sm">
@@ -47,6 +49,12 @@ export function AlertsList({ items: loaded }: { items: Schemas["AlertOut"][] }) 
           </form>
         )}
       </div>
+      {failed && (
+        <p role="alert" className="flex gap-2 rounded-md bg-danger-bg p-3 text-danger">
+          <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0" />
+          Some alerts are still unread: the server didn&apos;t take every change. Try again.
+        </p>
+      )}
 
       {items.length === 0 ? (
         <section className="panel grid justify-items-center gap-2 p-10 text-center">
