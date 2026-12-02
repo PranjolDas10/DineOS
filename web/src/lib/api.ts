@@ -31,6 +31,9 @@ export async function api() {
 
 /** Unwraps an API result; errors reach the route's error boundary, which offers a retry. */
 export function must<T>(result: { data?: T; error?: unknown; response: Response }): T {
+  // A page this role can't see is not an outage: say so instead of "didn't load, try again".
+  // (A removed member gets a 401 from every call, handled in api() above, so a 403 is the role.)
+  if (result.response.status === 403) redirect("/not-allowed");
   if (result.data === undefined) {
     throw new Error(`API ${result.response.status} on ${new URL(result.response.url).pathname}`);
   }

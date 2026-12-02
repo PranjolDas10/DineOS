@@ -67,12 +67,14 @@ function uberResult(q: Record<string, string | string[] | undefined>): { ok: boo
 export default async function IntegrationsPage({ searchParams }: PageProps<"/settings/integrations">) {
   const result = uberResult(await searchParams);
   const who = await me();
-  if (who.role === "staff") redirect("/");
+  if (who.role === "staff") redirect("/not-allowed");
   const client = await api();
   const { items, webhook_base_url: base, uber_eats_configured, doordash_configured } = must(await client.GET("/v1/integrations"));
   const uber = items.filter((i) => i.provider === "uber_eats");
   const doordash = items.filter((i) => i.provider === "doordash");
   const pickup = items.find((i) => i.provider === "pickup") ?? null;
+  // A server on this computer only: the addresses below work for testing, not for Uber or DoorDash.
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(URL.parse(base)?.hostname ?? "");
 
   return (
     <div className="rise mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
@@ -82,6 +84,12 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/set
           Connect the places {who.restaurant} gets orders from. Orders from every channel land in Orders and the profit report.
         </p>
       </div>
+      {local && (
+        <p role="status" className="flex gap-2 rounded-md bg-warn-bg p-3 text-sm text-warn">
+          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span>This DineOS server isn&apos;t on the internet yet, so delivery apps can&apos;t send orders to it. The addresses below are for testing.</span>
+        </p>
+      )}
 
       <Card
         id="uber-heading"
@@ -93,8 +101,8 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/set
           <p role="status" className="flex gap-2 rounded-md bg-warn-bg p-3 text-sm text-warn">
             <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
             <span>
-              This server has no Uber Eats app yet, so webhooks are refused whatever you connect here. Set <code>UBER_EATS_CLIENT_ID</code> and{" "}
-              <code>UBER_EATS_CLIENT_SECRET</code> on the API.
+              Uber Eats isn&apos;t turned on for this DineOS server yet, so orders can&apos;t come in from it. Whoever runs your server sets
+              this up once; see &quot;For whoever runs the server&quot; below.
             </span>
           </p>
         )}
@@ -177,8 +185,8 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/set
         <ol className="grid list-decimal gap-1.5 pl-5 text-sm">
           <li>Get partner access in the DoorDash developer portal.</li>
           <li>
-            Set the <code>DOORDASH_WEBHOOK_SECRET</code> environment variable on the API to the Authorization value you enter for the webhook in
-            the portal. It is {doordash_configured ? "set on this server." : "not set on this server."}
+            Ask whoever runs your DineOS server to add the webhook password you set in the portal.{" "}
+            {doordash_configured ? "It is set on this server." : "It isn't set on this server yet."}
           </li>
           <li>Register the webhook URL below, then check an order against a sandbox order.</li>
         </ol>
@@ -201,6 +209,21 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/set
           </ul>
         )}
       </Card>
+
+      <details className="panel p-4 text-sm">
+        <summary className="cursor-pointer font-medium">For whoever runs the server</summary>
+        <ul className="mt-3 grid list-disc gap-1.5 pl-5 text-fg-muted">
+          <li>
+            Uber Eats: set <code>UBER_EATS_CLIENT_ID</code> and <code>UBER_EATS_CLIENT_SECRET</code> on the API.
+          </li>
+          <li>
+            DoorDash: set <code>DOORDASH_WEBHOOK_SECRET</code> on the API to the Authorization value entered for the webhook in the DoorDash portal.
+          </li>
+          <li>
+            Webhook addresses use <code>PUBLIC_API_URL</code>; set it to the API&apos;s public https address.
+          </li>
+        </ul>
+      </details>
     </div>
   );
 }
