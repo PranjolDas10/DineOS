@@ -63,13 +63,15 @@ async def materialize(session: AsyncSession, day: date, tz: ZoneInfo | None = No
 
 
 async def _schedule_day(session: AsyncSession, day: date, run_after: datetime | None) -> None:
-    await jobs.enqueue(
-        session,
-        "checklist_day",
-        {"date": day.isoformat()},
-        run_after=run_after,
-        dedupe_key=f"checklist_day:{day}",  # at most one job per day: the chain can't fork
+    key = f"checklist_day:{day}"  # at most one job per day: the chain can't fork
+    queued = await jobs.enqueue(
+        session, "checklist_day", {"date": day.isoformat()}, run_after=run_after, dedupe_key=key
     )
+    if queued is None and run_after is not None:  # already waiting: re-time it (new timezone)
+        await session.execute(
+            text("UPDATE jobs SET run_after = :r WHERE dedupe_key = :k AND status = 'queued'"),
+            {"r": run_after, "k": key},
+        )
 
 
 async def ensure_schedule(session: AsyncSession, today: date, tz: ZoneInfo | None = None) -> None:
@@ -113,7 +115,7 @@ async def create_default_template(session: AsyncSession) -> None:
             "items": [{"id": str(uuid.uuid4()), "label": label} for label in DEFAULT_CLOSING],
         },
     )
-    await ensure_schedule(session, await local_today(session))
+    await refresh_today(session)  # tonight's run exists before the worker picks up the job
 
 
 async def _next_day(session: AsyncSession, payload: dict[str, Any], error: str = "") -> None:
