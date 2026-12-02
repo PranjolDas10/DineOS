@@ -270,6 +270,8 @@ docker compose -f infra/docker-compose.yml run --rm migrate python -m app.seed
 
 Open <http://localhost:3000>. With `DEMO_LOGIN=1` the sign-in form is prefilled (`demo@dineos.dev`). The API's interactive docs are at <http://localhost:8000/docs>.
 
+Slow-query statistics: Postgres preloads `pg_stat_statements`. A data volume created before 2026-12-02 needs it enabled once: `docker compose -f infra/docker-compose.yml exec postgres psql -U dineos -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'`.
+
 Demo dates are relative to the day you seed. To refresh an old demo: `... run --rm migrate python -m app.seed --reset`.
 
 To parse real receipt photos, set `ANTHROPIC_API_KEY` before `up`; without it, parse jobs retry with backoff and everything else works. For local scans without a key, set `DEV_FAKE_EXTRACTOR=1`: the worker then returns a canned receipt (ignored once a key is set; never use it in production). To turn on push, set `FCM_SERVICE_ACCOUNT_JSON` (see the Android repo for the app side). Delivery webhooks read `UBER_EATS_CLIENT_ID` / `UBER_EATS_CLIENT_SECRET` and per-integration secrets; they are empty by default.
