@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Repeat, Tags, Trash2, TriangleAlert } from "lucide-react";
 
 import { api, me, must, type Schemas } from "@/lib/api";
-import { dayRange, moneyWhole, percent } from "@/lib/format";
+import { channelName, dayRange, moneyWhole, percent } from "@/lib/format";
 import { addDays } from "@/lib/time";
 
 import { REPORT_DAYS } from "./customers/lib";
@@ -12,6 +12,7 @@ import { REPORT_DAYS } from "./customers/lib";
 import { ChannelBars } from "./channel-bars";
 import { DailyChart, Sparkline } from "./daily-chart";
 import { DishTable } from "./dish-table";
+import { FirstRun } from "./first-run";
 
 export const metadata: Metadata = { title: "Profit" };
 
@@ -45,13 +46,15 @@ export default async function ProfitPage({ searchParams }: PageProps<"/">) {
   const range = (a: string, b: string) => ({ params: { query: { from: a, to: b } } });
 
   // The same window one period earlier, for the "vs previous" changes.
-  const [report, before, watch, customers] = await Promise.all([
+  const [report, before, watch, customers, progress] = await Promise.all([
     client.GET("/v1/reports/profit", range(from, to)).then(must),
     client.GET("/v1/reports/profit", range(addDays(from, -days), addDays(from, -1))).then(must),
     client.GET("/v1/reports/margin-watch", { params: { query: { days } } }).then(must),
     // Not tied to the range above: a week is too short to see anyone come back.
     client.GET("/v1/reports/customers", { params: { query: { from: addDays(to, -(REPORT_DAYS - 1)), to } } }).then(must),
+    client.GET("/v1/onboarding").then(must),
   ]);
+  const setup = !progress.dismissed && progress.done < progress.steps.length;
   const now = totals(report);
   const prev = totals(before);
   // Compare only like with like: if the earlier window is mostly empty (data starts partway
@@ -106,6 +109,8 @@ export default async function ProfitPage({ searchParams }: PageProps<"/">) {
         </nav>
       </div>
 
+      {setup && <FirstRun progress={progress} />}
+
       {now.revenue === 0 ? (
         <section className="panel grid justify-items-start gap-2 p-8">
           <h2 className="text-xl font-semibold">No sales in these days yet</h2>
@@ -134,6 +139,18 @@ export default async function ProfitPage({ searchParams }: PageProps<"/">) {
                   {compare && `, against ${moneyWhole(prev.profit)} the ${days} days before`}
                 </span>
               </p>
+              {report.channels_missing_fee.length > 0 && (
+                <p className="mt-2 flex gap-2 rounded-md bg-warn-bg p-3 text-sm text-warn">
+                  <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    No fee set for {report.channels_missing_fee.map(channelName).join(", ")}, so its commission counts as
+                    0% and profit reads high.{" "}
+                    <Link href="/settings/fees" className="font-semibold underline underline-offset-2">
+                      Set channel fees
+                    </Link>
+                  </span>
+                </p>
+              )}
               {report.sales_with_unknown_food_cost > 0 && (
                 <p className="mt-2 flex gap-2 rounded-md bg-warn-bg p-3 text-sm text-warn">
                   <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />

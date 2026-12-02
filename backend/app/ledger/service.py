@@ -12,7 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import jobs
 from app.inventory import service as inventory
-from app.ledger.posting import Entry, allocate, reversal_entries, sale_entries, waste_entries
+from app.ledger.posting import (
+    Entry,
+    allocate,
+    refee_entries,
+    reversal_entries,
+    sale_entries,
+    waste_entries,
+)
 from app.menu import service as menu
 from app.orders import service as orders
 from app.scheduling import service as scheduling
@@ -130,6 +137,83 @@ async def post_order(session: AsyncSession, payload: dict[str, Any]) -> None:
     )
 
 
+@jobs.job("repost_channel_fee")
+async def repost_channel_fee(session: AsyncSession, payload: dict[str, Any]) -> None:
+    """A channel's fee changed: every sale in that channel still in the books is reversed and
+    posted again at the new fee, dated like the original. Idempotent per (sale version, fee
+    version) through the transaction keys; a newer fee change has its own job, so this one
+    stops if it is stale."""
+    channel, version = payload["channel"], int(payload["version"])
+    fee = (
+        await session.execute(
+            text(
+                "SELECT commission_bps, fixed_fee_cents, version FROM channel_fees"
+                " WHERE channel = :c"
+            ),
+            {"c": channel},
+        )
+    ).one_or_none()
+    if fee is None or fee.version != version:
+        return
+    # ponytail: one transaction for the whole channel's history; batch by order id if a
+    # restaurant's sales in one channel ever make this job slow.
+    live = await session.execute(
+        text(
+            "SELECT s.id, s.idempotency_key, s.order_id, s.business_date, s.food_cost_complete"
+            " FROM ledger_transactions s WHERE s.kind = 'sale'"
+            " AND NOT EXISTS (SELECT 1 FROM ledger_transactions r WHERE r.reverses_id = s.id)"
+            " AND EXISTS (SELECT 1 FROM ledger_entries e"
+            "             WHERE e.transaction_id = s.id AND e.channel = :c)"
+        ),
+        {"c": channel},
+    )
+    for txn in live.all():
+        event = txn.idempotency_key.split(":")[1]  # sale:<event> or sale:<event>:fee:<version>
+        key = f"sale:{event}:fee:{version}"
+        if txn.idempotency_key == key:
+            continue
+        order = await orders.order_for_posting(session, txn.order_id)
+        if order is None or str(order["event_id"]) != event:
+            continue  # a newer version is waiting for post_order, which uses the new fee
+        rows = await session.execute(
+            text(
+                "SELECT account, amount_cents, menu_item_id FROM ledger_entries"
+                " WHERE transaction_id = :t"
+            ),
+            {"t": txn.id},
+        )
+        before = [Entry(a, amt, m) for a, amt, m in rows]
+        after = refee_entries(
+            before, order["subtotal_cents"], fee.commission_bps, fee.fixed_fee_cents
+        )
+
+        def same(e: Entry) -> tuple[str, int, str]:
+            return (e.account, e.amount_cents, str(e.menu_item_id))
+
+        if sorted(map(same, after)) == sorted(map(same, before)):
+            continue  # this sale's fee didn't change
+        await _post(
+            session,
+            "reversal",
+            f"reversal:{txn.id}",
+            txn.order_id,
+            txn.business_date,
+            channel,
+            reversal_entries(before),
+            reverses_id=txn.id,
+        )
+        await _post(
+            session,
+            "sale",
+            key,
+            txn.order_id,
+            txn.business_date,
+            channel,
+            after,
+            food_cost_complete=txn.food_cost_complete,
+        )
+
+
 @jobs.job("post_waste")
 async def post_waste(session: AsyncSession, payload: dict[str, Any]) -> None:
     """Book thrown-away food as an expense: waste +cost, inventory -cost. No channel, since
@@ -202,7 +286,11 @@ async def profit_report(session: AsyncSession, first: date, last: date) -> dict[
             ),
         }
 
+    fees = set(await session.scalars(text("SELECT channel FROM channel_fees")))
     return {
+        # Delivery channels with sales here but no fee set: their commission counts as 0 until
+        # one is set (then past sales are reposted). Dine-in has no platform fee.
+        "channels_missing_fee": [c for c in channels if c != "dine_in" and c not in fees],
         "labor_cents": labor,
         "waste_cents": sum(d["waste"] for d in by_day.values()),
         "sales_with_unknown_food_cost": incomplete,
@@ -239,3 +327,21 @@ async def profit_report(session: AsyncSession, first: date, last: date) -> dict[
             key=lambda d: -d["gross_profit_cents"],
         ),
     }
+
+
+async def revenue_by_dish(session: AsyncSession, since: date) -> dict[UUID | None, int]:
+    """Revenue (cents) per menu item from sales still in the books since `since` (None = sold
+    items that match no dish)."""
+    rows = await session.execute(
+        text(
+            "SELECT e.menu_item_id, sum(-e.amount_cents) FROM ledger_entries e"
+            " JOIN ledger_transactions t ON t.id = e.transaction_id"
+            " WHERE e.account = 'revenue' AND t.business_date >= :s GROUP BY e.menu_item_id"
+        ),
+        {"s": since},
+    )
+    return {m: int(cents) for m, cents in rows}
+
+
+async def channels_with_fee(session: AsyncSession) -> set[str]:
+    return set(await session.scalars(text("SELECT channel FROM channel_fees")))

@@ -67,6 +67,20 @@ def sale_entries(
     return entries, complete
 
 
+def refee_entries(
+    entries: list[Entry], subtotal_cents: int, commission_bps: int, fixed_fee_cents: int
+) -> list[Entry]:
+    """The same sale at a new channel fee: commission and cash change, nothing else. Food cost
+    stays the snapshot from when it was sold."""
+    old = sum(e.amount_cents for e in entries if e.account == "platform_commission")
+    new = _round(Decimal(subtotal_cents) * commission_bps / 10_000) + fixed_fee_cents
+    cash = sum(e.amount_cents for e in entries if e.account == "cash") + old - new
+    kept = [e for e in entries if e.account not in ("cash", "platform_commission")]
+    return [
+        e for e in [Entry("cash", cash), Entry("platform_commission", new), *kept] if e.amount_cents
+    ]
+
+
 def waste_entries(cost_cents: int) -> list[Entry]:
     """Food thrown away: an expense, paid for out of stock."""
     return [Entry("waste", cost_cents), Entry("inventory", -cost_cents)]

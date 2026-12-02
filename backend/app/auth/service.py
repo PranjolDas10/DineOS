@@ -629,3 +629,30 @@ async def tenant_session(claims: Claims) -> AsyncIterator[AsyncSession]:
 
 # scope="function": commit before the response is sent, so a failed commit is never a 2xx.
 TenantSession = Annotated[AsyncSession, Depends(tenant_session, scope="function")]
+
+
+# --- First-run checklist (onboarding) state kept on the restaurant ---
+
+
+async def onboarding_state(session: AsyncSession) -> dict[str, Any]:
+    """Whether the restaurant settings were saved since sign-up, whether the team has started
+    (someone else joined or is invited), and whether the owner closed the checklist."""
+    row = (
+        await session.execute(
+            text(
+                "SELECT version > 1 AS reviewed, onboarding_dismissed_at,"
+                " (SELECT count(*) FROM memberships) > 1 OR EXISTS (SELECT 1 FROM invites"
+                "  WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()) AS team"
+                " FROM tenants"
+            )
+        )
+    ).one()
+    return dict(row._mapping)
+
+
+async def dismiss_onboarding(session: AsyncSession) -> None:
+    await session.execute(
+        text(
+            "UPDATE tenants SET onboarding_dismissed_at = coalesce(onboarding_dismissed_at, now())"
+        )
+    )

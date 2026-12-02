@@ -390,3 +390,8 @@ async def unmatched_sales(session: AsyncSession, since: datetime) -> list[dict[s
         .order_by(sales.desc(), name)
     )
     return [dict(row) for row in rows.mappings()]
+
+
+async def sales_channels(session: AsyncSession) -> set[str]:
+    """Every channel the restaurant has sold through (empty: no sales yet)."""
+    return set(await session.scalars(text("SELECT DISTINCT channel FROM orders")))

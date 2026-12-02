@@ -5,21 +5,37 @@ from uuid import UUID
 
 from sqlalchemy import ColumnElement, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api import Problem
+from app.api import Problem, integrity_status
 from app.db import Entity, Versioned
 
 
 async def create[M: Entity](session: AsyncSession, model: type[M], values: dict[str, Any]) -> M:
-    """Insert. A retry with the same client-generated id returns the existing row (idempotent)."""
+    """Insert. A retry with the same client-generated id returns the existing row (idempotent).
+    A name that is taken (owner and manager both add "Onions") is a 409 that carries the
+    existing row's id, so the client can use that row instead of failing."""
     stmt = (
         insert(model)
         .values(**values)
         .on_conflict_do_nothing(index_elements=["id"])
         .returning(model)
     )
-    row = (await session.scalars(stmt)).one_or_none()
+    try:
+        async with session.begin_nested():  # a savepoint: the transaction survives a conflict
+            row = (await session.scalars(stmt)).one_or_none()
+    except IntegrityError as exc:
+        name = getattr(model, "name", None)
+        if name is None or "name" not in values:
+            raise
+        same = await session.scalar(
+            select(model.id).where(func.lower(name) == str(values["name"]).lower())
+        )
+        if same is None:
+            raise
+        status, detail = integrity_status(exc)
+        raise Problem(status, detail, extra={"existing_id": str(same)}) from None
     if row is not None:
         return row
     # The id exists. Not visible under RLS means another tenant owns it.

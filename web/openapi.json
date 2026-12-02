@@ -839,6 +839,52 @@
         }
       }
     },
+    "/v1/onboarding": {
+      "get": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Onboarding",
+        "operationId": "onboarding",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Onboarding"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/onboarding/dismiss": {
+      "post": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Dismiss",
+        "description": "Hide the first-run checklist for everyone in this restaurant. Idempotent.",
+        "operationId": "dismiss",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/suppliers": {
       "post": {
         "tags": [
@@ -4772,7 +4818,7 @@
           "ledger"
         ],
         "summary": "Set Fee",
-        "description": "Applies to orders posted from now on; past postings keep the fee they were posted with.",
+        "description": "Also reposts this channel's past sales at the new fee, in the background (reversal +\nnew posting per sale; food cost stays what it was when sold). Saving the same values\nagain changes nothing and queues nothing.",
         "operationId": "set_fee",
         "security": [
           {
@@ -8267,6 +8313,57 @@
         ],
         "title": "MovementsIn"
       },
+      "Onboarding": {
+        "properties": {
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "dismissed": {
+            "type": "boolean",
+            "title": "Dismissed"
+          },
+          "channels_missing_fee": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channels Missing Fee"
+          },
+          "unmatched_items": {
+            "type": "integer",
+            "title": "Unmatched Items"
+          },
+          "costed_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Costed Share"
+          }
+        },
+        "type": "object",
+        "required": [
+          "steps",
+          "done",
+          "dismissed",
+          "channels_missing_fee",
+          "unmatched_items",
+          "costed_share"
+        ],
+        "title": "Onboarding"
+      },
       "OrderDetail": {
         "properties": {
           "id": {
@@ -9112,6 +9209,13 @@
       },
       "ProfitReport": {
         "properties": {
+          "channels_missing_fee": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channels Missing Fee"
+          },
           "labor_cents": {
             "type": "integer",
             "title": "Labor Cents"
@@ -9148,6 +9252,7 @@
         },
         "type": "object",
         "required": [
+          "channels_missing_fee",
           "labor_cents",
           "waste_cents",
           "sales_with_unknown_food_cost",
@@ -10525,6 +10630,33 @@
         },
         "type": "object",
         "title": "StaffUpdate"
+      },
+      "Step": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "basics",
+              "sales",
+              "menu",
+              "costed",
+              "receipts",
+              "team",
+              "count"
+            ],
+            "title": "Key"
+          },
+          "done": {
+            "type": "boolean",
+            "title": "Done"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "done"
+        ],
+        "title": "Step"
       },
       "StockLevelOut": {
         "properties": {

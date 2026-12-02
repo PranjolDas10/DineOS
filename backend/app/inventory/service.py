@@ -267,6 +267,14 @@ async def record_counts(
     made: N minus what the server had on hand at T. A count already stored (same id) keeps the
     delta computed the first time, so a retry gets the same answer."""
     ids = [c["id"] for c in counts]
+    # Two people counting rice at once would both compute their delta from the same on-hand and
+    # double it. One count per ingredient at a time (sorted, so two batches can't deadlock): the
+    # second waits, then reads the first count's result, and on-hand ends at what it counted.
+    for ingredient_id in sorted({str(c["ingredient_id"]) for c in counts}):
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended('stock:' || :i, 0))"),
+            {"i": ingredient_id},
+        )
     known = set(await session.scalars(select(StockMovement.id).where(StockMovement.id.in_(ids))))
     rows = []
     for c in counts:
@@ -463,3 +471,15 @@ async def check_stock(session: AsyncSession, payload: dict[str, Any]) -> None:
 def _qty(q: Decimal) -> str:
     """12000.000 -> 12000, 2.50 -> 2.5"""
     return f"{q.normalize():f}"
+
+
+async def counted_with_par(session: AsyncSession) -> bool:
+    """A first stock count is in, and at least one par level is set."""
+    return bool(
+        await session.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM stock_movements WHERE kind = 'count_adjust')"
+                " AND EXISTS (SELECT 1 FROM ingredients WHERE par_level IS NOT NULL)"
+            )
+        )
+    )

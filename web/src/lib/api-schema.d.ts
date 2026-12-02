@@ -358,6 +358,43 @@ export interface paths {
         patch: operations["update_restaurant"];
         trace?: never;
     };
+    "/v1/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Onboarding */
+        get: operations["onboarding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/onboarding/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss
+         * @description Hide the first-run checklist for everyone in this restaurant. Idempotent.
+         */
+        post: operations["dismiss"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/suppliers": {
         parameters: {
             query?: never;
@@ -1379,7 +1416,9 @@ export interface paths {
         get?: never;
         /**
          * Set Fee
-         * @description Applies to orders posted from now on; past postings keep the fee they were posted with.
+         * @description Also reposts this channel's past sales at the new fee, in the background (reversal +
+         *     new posting per sale; food cost stays what it was when sold). Saving the same values
+         *     again changes nothing and queues nothing.
          */
         put: operations["set_fee"];
         post?: never;
@@ -2670,6 +2709,21 @@ export interface components {
             /** Movements */
             movements: components["schemas"]["MovementIn"][];
         };
+        /** Onboarding */
+        Onboarding: {
+            /** Steps */
+            steps: components["schemas"]["Step"][];
+            /** Done */
+            done: number;
+            /** Dismissed */
+            dismissed: boolean;
+            /** Channels Missing Fee */
+            channels_missing_fee: string[];
+            /** Unmatched Items */
+            unmatched_items: number;
+            /** Costed Share */
+            costed_share: number | null;
+        };
         /** OrderDetail */
         OrderDetail: {
             /**
@@ -2953,6 +3007,8 @@ export interface components {
         };
         /** ProfitReport */
         ProfitReport: {
+            /** Channels Missing Fee */
+            channels_missing_fee: string[];
             /** Labor Cents */
             labor_cents: number;
             /** Waste Cents */
@@ -3438,6 +3494,16 @@ export interface components {
             active?: boolean | null;
             /** User Id */
             user_id?: string | null;
+        };
+        /** Step */
+        Step: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "basics" | "sales" | "menu" | "costed" | "receipts" | "team" | "count";
+            /** Done */
+            done: boolean;
         };
         /** StockLevelOut */
         StockLevelOut: {
@@ -4412,6 +4478,44 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    onboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Onboarding"];
+                };
+            };
+        };
+    };
+    dismiss: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

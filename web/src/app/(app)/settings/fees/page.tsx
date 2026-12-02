@@ -38,7 +38,7 @@ export default async function FeesPage() {
         </p>
       </div>
       <p className="max-w-[65ch] rounded-md bg-surface-sunken p-3 text-sm">
-        Changes apply to new sales. Sales already recorded keep the fee they were booked with, so set these before your first delivery order comes in.
+        A change also updates past sales from that channel within a minute or two: each is corrected in the books (reversed and booked again at the new fee), never edited. Food cost stays what it was when sold.
       </p>
       <FeeEditor fees={rows} />
     </div>

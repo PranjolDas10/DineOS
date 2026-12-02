@@ -185,4 +185,8 @@ async def get_order(order_id: UUID, session: TenantSession) -> Any:
 async def replay(session: TenantSession) -> dict[str, Any]:
     """Rebuild all orders from the event log in the background (e.g. after renaming menu
     items, so old sales map to them)."""
-    return {"job_id": await jobs.enqueue(session, "replay_orders", {})}
+    # Two presses in the same minute (two managers, or a double click) run one rebuild: the
+    # second gets job_id null.
+    minute = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M")
+    job_id = await jobs.enqueue(session, "replay_orders", {}, dedupe_key=f"replay_orders:{minute}")
+    return {"job_id": job_id}

@@ -22,10 +22,17 @@ class Page[T](BaseModel):
 
 
 class Problem(Exception):
-    def __init__(self, status: int, detail: str, headers: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        status: int,
+        detail: str,
+        headers: dict[str, str] | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
         self.status = status
         self.detail = detail
         self.headers = headers
+        self.extra = extra or {}  # more problem+json members, e.g. existing_id
 
 
 def problem(
@@ -75,10 +82,21 @@ _CONSTRAINT_STATUS = {
 }
 
 
+def integrity_status(exc: IntegrityError) -> tuple[int, str]:
+    # SQLAlchemy's asyncpg wrapper chains the driver error, which carries the constraint name.
+    constraint = getattr(getattr(exc.orig, "__cause__", None), "constraint_name", None)
+    sqlstate = getattr(exc.orig, "sqlstate", None)
+    return (
+        _CONSTRAINT_STATUS.get(constraint or "")
+        or _INTEGRITY_STATUS.get(sqlstate or "")
+        or (422, "Request violates a data constraint.")
+    )
+
+
 def install_problem_handlers(app: FastAPI) -> None:
     @app.exception_handler(Problem)
     async def _problem(_: Request, exc: Problem) -> JSONResponse:
-        return problem(exc.status, exc.detail, exc.headers)
+        return problem(exc.status, exc.detail, exc.headers, **exc.extra)
 
     @app.exception_handler(HTTPException)
     async def _http(_: Request, exc: HTTPException) -> JSONResponse:
@@ -90,12 +108,4 @@ def install_problem_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(IntegrityError)
     async def _integrity(_: Request, exc: IntegrityError) -> JSONResponse:
-        # SQLAlchemy's asyncpg wrapper chains the driver error, which carries the constraint name.
-        constraint = getattr(getattr(exc.orig, "__cause__", None), "constraint_name", None)
-        sqlstate = getattr(exc.orig, "sqlstate", None)
-        status, detail = (
-            _CONSTRAINT_STATUS.get(constraint or "")
-            or _INTEGRITY_STATUS.get(sqlstate or "")
-            or (422, "Request violates a data constraint.")
-        )
-        return problem(status, detail)
+        return problem(*integrity_status(exc))
