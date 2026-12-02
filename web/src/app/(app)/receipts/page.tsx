@@ -66,7 +66,7 @@ export default async function ReceiptsPage({ searchParams }: PageProps<"/receipt
           return (
             <li key={r.id}>
               {r.status === "parsed" ? (
-                <Link href={`/receipts/${r.id}`} className="flex min-h-16 items-center gap-4 px-5 py-3 transition-colors hover:bg-bg">
+                <Link href={`/receipts/${r.id}`} className="flex min-h-16 items-center gap-4 px-5 py-3 transition-colors hover:bg-surface-sunken">
                   {content}
                   <ChevronRight aria-hidden className="size-4 text-fg-muted" />
                 </Link>

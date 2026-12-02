@@ -92,7 +92,7 @@ export function Review({
         <button
           type="button"
           onClick={() => setEditing(line)}
-          className={`grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3 text-left transition-colors hover:bg-bg ${line.needs_review && !d ? "shadow-[inset_4px_0_0_var(--warn)]" : ""}`}
+          className="grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3 text-left transition-colors hover:bg-surface-sunken"
         >
           <span className="font-medium [overflow-wrap:anywhere]">{d?.description ?? line.description}</span>
           <span className="font-medium">{money(d?.line_total_cents ?? line.line_total_cents)}</span>
