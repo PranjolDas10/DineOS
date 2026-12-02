@@ -7,7 +7,7 @@ const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short" });
 const monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const at = (date: string) => new Date(`${date}T12:00`);
 
-/** One column per day: its height is the day's sales, the green part is what was left after
+/** One column per day: its height is the day's sales, the darkest part is what was left after
  * food, commission and labor. Plain HTML, no chart library and no client JavaScript: the tooltip
  * is CSS (hover or keyboard focus), and each column also has the same numbers as screen-reader text. */
 export function DailyChart({ days }: { days: Day[] }) {
@@ -50,7 +50,7 @@ export function DailyChart({ days }: { days: Day[] }) {
                   {weekday.format(at(d.date))}, {monthDay.format(at(d.date))}
                 </span>
                 <span className="block text-fg-muted">{money(d.revenue_cents)} sales</span>
-                <span className={`block ${loss ? "text-danger" : "text-ok"}`}>
+                <span className={`block ${loss ? "text-danger" : "text-fg"}`}>
                   {loss ? `${money(-d.profit_cents)} loss` : `${money(d.profit_cents)} profit`}
                 </span>
               </p>

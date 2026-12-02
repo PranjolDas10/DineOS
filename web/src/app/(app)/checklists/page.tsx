@@ -19,10 +19,10 @@ const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : u
 
 // Icon and words on every status: color alone never says "late".
 const KINDS: Record<RunKind, { label: string; icon: typeof Clock; className: string }> = {
-  on_time: { label: "On time", icon: CircleCheck, className: "bg-ok-bg text-ok" },
+  on_time: { label: "On time", icon: CircleCheck, className: "px-0 text-fg" },
   late: { label: "Late", icon: Clock, className: "bg-warn-bg text-warn" },
   missed: { label: "Missed", icon: CircleX, className: "bg-danger-bg text-danger" },
-  open: { label: "Open", icon: Circle, className: "bg-surface-sunken text-fg-muted" },
+  open: { label: "Open", icon: Circle, className: "px-0 text-fg-muted" },
 };
 
 // Owner at night and manager on the floor: is tonight's close on track, and how did the

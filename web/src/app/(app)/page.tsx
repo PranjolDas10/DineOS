@@ -287,7 +287,7 @@ function Change({ value, unit, upIsGood }: { value: number; unit: string; upIsGo
   const Icon = value > 0 ? ArrowUpRight : ArrowDownRight;
   if (flat) return <span className="text-fg-muted">No change</span>;
   return (
-    <span className={`inline-flex items-center gap-1 font-medium ${good ? "text-ok" : "text-danger"}`}>
+    <span className={`inline-flex items-center gap-1 font-medium ${good ? "text-gain" : "text-danger"}`}>
       <Icon aria-hidden className="size-4" />
       {value > 0 ? "+" : "−"}
       {Math.abs(value).toFixed(1)}

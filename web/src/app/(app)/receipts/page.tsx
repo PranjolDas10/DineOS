@@ -11,9 +11,9 @@ export const metadata: Metadata = { title: "Receipts" };
 
 const STATUS = {
   parsed: { label: "Ready to review", icon: TriangleAlert, className: "bg-warn-bg text-warn" },
-  uploaded: { label: "Reading receipt…", icon: LoaderCircle, className: "bg-surface-sunken text-fg-muted" },
+  uploaded: { label: "Reading receipt…", icon: LoaderCircle, className: "px-0 text-fg-muted" },
   failed: { label: "Couldn't read", icon: CircleAlert, className: "bg-danger-bg text-danger" },
-  confirmed: { label: "Saved", icon: CircleCheck, className: "bg-ok-bg text-ok" },
+  confirmed: { label: "Saved", icon: CircleCheck, className: "px-0 text-fg" },
 } as const;
 
 const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });

@@ -11,8 +11,8 @@ export const metadata: Metadata = { title: "Integrations" };
 
 function Status({ kind, children }: { kind: "on" | "off" | "wait"; children: ReactNode }) {
   const look = {
-    on: ["bg-ok-bg text-ok", CircleCheck],
-    off: ["bg-surface-sunken text-fg-muted", CircleDashed],
+    on: ["px-0 text-fg", CircleCheck],
+    off: ["px-0 text-fg-muted", CircleDashed],
     wait: ["bg-warn-bg text-warn", Clock],
   }[kind] as [string, typeof CircleCheck];
   const Icon = look[1];
