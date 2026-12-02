@@ -71,7 +71,7 @@ test("an owner makes a reset link for staff with no email, who resets and signs 
   await staff.page.goto(new URL(invite).pathname);
   await staff.page.getByLabel("Choose a password").fill(PASSWORD);
   await staff.page.getByRole("button", { name: "Join the team" }).click();
-  await expect(staff.page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 20_000 });
+  await expect(staff.page).not.toHaveURL(/\/invite\//, { timeout: 20_000 }); // joined
 
   await owner.page.reload();
   await owner.page.getByRole("button", { name: `Make a password reset link for ${staffEmail}` }).click();
