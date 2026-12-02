@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     # DoorDash Marketplace: the Authorization header value entered for our webhook in the
     # DoorDash portal. Unset = DoorDash off (webhooks answer 503).
     doordash_webhook_secret: str | None = None
+    # Shared with the web dashboard's server (BFF). With it, the API believes the browser IP the
+    # BFF forwards for sign-in rate limits; without it every web user shares the BFF's IP.
+    bff_shared_secret: str | None = None
     # This API's public address, shown to the owner as the webhook URL to register.
     public_api_url: str = "http://localhost:8000"
     # The web dashboard's public address, for links the API hands out (invite links).
@@ -75,6 +78,7 @@ class Settings(BaseSettings):
             for name, value in (
                 ("JWT_SECRET", self.jwt_secret),
                 ("AWS_SECRET_ACCESS_KEY", self.aws_secret_access_key),
+                ("BFF_SHARED_SECRET", self.bff_shared_secret),
             )
             if value and _PUBLIC_SECRET_MARKER in value
         ]

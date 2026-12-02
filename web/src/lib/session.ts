@@ -1,3 +1,5 @@
+import { headers } from "next/headers";
+
 // Tokens live in httpOnly cookies set by this Next server; browser JavaScript never sees them.
 export const API_URL = process.env.API_URL ?? "http://localhost:8000";
 export const ACCESS = "dineos_access";
@@ -21,10 +23,30 @@ export function storeTokens(jar: CookieJar, tokens: Tokens) {
   jar.set(REFRESH, tokens.refresh_token, { ...base, maxAge: 60 * 60 * 24 * 30 });
 }
 
+/** The browser's IP: the last X-Forwarded-For entry, which the reverse proxy in front of this
+ * server (Caddy) wrote itself, so the browser can't forge it. Null outside a request. */
+async function browserIp(): Promise<string | null> {
+  try {
+    const forwarded = (await headers()).get("x-forwarded-for");
+    return forwarded?.split(",").at(-1)?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Sign-in calls come from this server, so the API would see one IP for every browser and its
+ * per-IP limits would lock everyone out together. Pass the browser's IP, vouched for by the
+ * secret only this server and the API share. */
+async function clientIpHeaders(): Promise<Record<string, string>> {
+  const secret = process.env.BFF_SHARED_SECRET;
+  const ip = secret ? await browserIp() : null;
+  return secret && ip ? { "X-DineOS-BFF": secret, "X-DineOS-Client-IP": ip } : {};
+}
+
 export async function authRequest(path: string, body: object): Promise<Response> {
   return fetch(`${API_URL}/v1/auth/${path}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(await clientIpHeaders()) },
     body: JSON.stringify(body),
     cache: "no-store",
   });

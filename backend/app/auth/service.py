@@ -404,7 +404,9 @@ async def lookup_invite(token: str) -> dict[str, Any]:
         }
 
 
-async def accept_invite(token: str, password: str) -> dict[str, Any]:
+async def accept_invite(
+    token: str, password: str, guard_password: Callable[[str], Awaitable[None]]
+) -> tuple[dict[str, Any], str]:
     """Join the restaurant: an existing account proves itself with its password, a new email
     gets an account with this password. The invite is claimed atomically, so a link works once
     even when two people press accept at the same moment."""
@@ -426,9 +428,9 @@ async def accept_invite(token: str, password: str) -> dict[str, Any]:
         if user is None:
             user_id = await _new_user(session, invite.email, password)
         else:
-            # Whoever holds the link can try this account's password: cap it per account,
-            # like login, or a manager could invite a victim's email and guess from many IPs.
-            await ratelimit.check(ratelimit.LOGIN_ACCOUNT, invite.email.lower())
+            # Whoever holds the link can try this account's password: the same limits as
+            # login, or a manager could invite a victim's email and guess from many IPs.
+            await guard_password(invite.email.lower())
             if not await _password_ok(user.password_hash, password):
                 raise Problem(401, "Wrong password for this account.", _UNAUTHORIZED)
             user_id = user.id
@@ -443,7 +445,7 @@ async def accept_invite(token: str, password: str) -> dict[str, Any]:
         role = await session.scalar(
             text("SELECT role FROM memberships WHERE user_id = :u"), {"u": user_id}
         )
-        return await _issue_pair(session, user_id, invite.tenant_id, role)
+        return await _issue_pair(session, user_id, invite.tenant_id, role), invite.email.lower()
 
 
 # --- Request dependencies ---

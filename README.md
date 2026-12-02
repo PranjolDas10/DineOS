@@ -353,6 +353,8 @@ Production secrets (never copy `infra/.env.example` to a server):
 | `DEV_MODE` | Leave unset (0) in production. `1` only for local development and CI. |
 | `UBER_EATS_CLIENT_ID`, `UBER_EATS_CLIENT_SECRET`, `WEB_URL` | Uber Eats stores connect only through Uber's sign-in (proof the restaurant manages them). Register `WEB_URL/settings/integrations/uber-callback` as the redirect URI, scope `eats.pos_provisioning`. DoorDash claims stay pending until an operator runs `python -m app.integrations.cli verify <integration id>`. |
 | `RECEIPT_PARSES_PER_MONTH`, `RECEIPT_TOKENS_PER_MONTH` | Optional (500 and 2,000,000). Each restaurant's monthly Claude budget, so one tenant can't use up the shared Anthropic limit. Also set a hard monthly limit in the Anthropic Console. |
+| `BFF_SHARED_SECRET` | Same value on `api` and `web`. The web server forwards each browser's IP (the last `X-Forwarded-For` entry, written by the reverse proxy in front of it) and the API believes it only with this secret, so sign-in limits are per person, not per web server. Run the web behind exactly one proxy (Caddy) that overwrites `X-Forwarded-For`, and never expose the web port directly: without that proxy a caller can choose the forwarded IP (and leave `BFF_SHARED_SECRET` unset until the proxy exists). |
+| `FORWARDED_ALLOW_IPS` | The reverse proxy's address in front of the API, so phone requests are limited by their real IP (uvicorn reads it). |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Storage keys. SeaweedFS starts with them (`infra/seaweedfs/start.sh`) and then refuses every unsigned request; the API and worker use the same pair to sign presigned URLs. URL-safe characters only. The API refuses a secret containing "insecure" outside `DEV_MODE`. |
 
 ## Status
