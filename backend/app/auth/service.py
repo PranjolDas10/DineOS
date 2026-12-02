@@ -143,7 +143,8 @@ async def signup(
         elif await _password_ok(user.password_hash, password):
             user_id = user.id
         else:
-            # Worded so it never confirms that the email has an account (security review M1).
+            # Worded so it doesn't name an existing account (security review M1). The status still
+            # differs from a new email's 201; closing that needs verify-before-create sign-up.
             raise Problem(
                 409,
                 "We couldn't create a restaurant with this email and password. If you already"
