@@ -74,7 +74,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/set
   const doordash = items.filter((i) => i.provider === "doordash");
   const pickup = items.find((i) => i.provider === "pickup") ?? null;
   // A server on this computer only: the addresses below work for testing, not for Uber or DoorDash.
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(base).hostname);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(URL.parse(base)?.hostname ?? "");
 
   return (
     <div className="rise mx-auto grid max-w-3xl gap-6 [&>*]:min-w-0">
