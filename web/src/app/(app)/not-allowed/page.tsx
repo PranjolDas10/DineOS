@@ -8,7 +8,7 @@ export default function NotAllowedPage() {
   return (
     <div className="mx-auto grid max-w-xl justify-items-start gap-4 py-12">
       <h1 className="text-2xl font-semibold">Not available for your role</h1>
-      <p className="text-fg-muted">Your role in this restaurant can't open this page. If you need it, ask the owner.</p>
+      <p className="text-fg-muted">Your role in this restaurant can&apos;t open this page. If you need it, ask the owner.</p>
       <Link href="/" className="btn-secondary">
         Go to your home page
       </Link>
