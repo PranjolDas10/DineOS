@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import type { components, paths } from "./api-schema";
-import { ACCESS, API_URL } from "./session";
+import { ACCESS, API_URL, clientIpHeaders } from "./session";
 
 export type Schemas = components["schemas"];
 
@@ -16,7 +16,8 @@ export async function api() {
   if (!token) redirect("/login");
   const client = createClient<paths>({
     baseUrl: API_URL,
-    headers: { Authorization: `Bearer ${token}` },
+    // The browser IP too, for the per-IP limit on password checks (change password).
+    headers: { Authorization: `Bearer ${token}`, ...(await clientIpHeaders()) },
     cache: "no-store",
   });
   client.use({

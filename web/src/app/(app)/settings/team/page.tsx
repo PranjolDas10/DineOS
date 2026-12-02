@@ -4,11 +4,12 @@ import { Clock } from "lucide-react";
 
 import { api, me, must } from "@/lib/api";
 
-import { InviteForm, MemberControls, RevokeButton } from "./team-controls";
+import { InviteForm, MemberControls, ResetLinkButton, RevokeButton } from "./team-controls";
 
 export const metadata: Metadata = { title: "Team" };
 
 const ROLE = { owner: "Owner", manager: "Manager", staff: "Staff" } as const;
+const RANK = { staff: 0, manager: 1, owner: 2 } as const;
 const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 // Owner at night: who can sign in to this restaurant, as what, and a link to bring someone in.
@@ -38,7 +39,8 @@ export default async function TeamPage() {
             Invite someone
           </h2>
           <p className="text-sm text-fg-muted">
-            You get a link to send them any way you like. It works once and lasts 7 days.
+            You get a link to send them any way you like, and we email it to them when email is set up. It works
+            once and lasts 7 days.
           </p>
         </div>
         <InviteForm canInviteOwner={owner} />
@@ -63,6 +65,7 @@ export default async function TeamPage() {
               ) : (
                 <span className="badge bg-surface-sunken">{ROLE[m.role]}</span>
               )}
+              {RANK[m.role] < RANK[who.role] && <ResetLinkButton userId={m.user_id} email={m.email} />}
             </li>
           ))}
         </ul>

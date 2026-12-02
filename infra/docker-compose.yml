@@ -103,6 +103,12 @@ services:
       DOORDASH_WEBHOOK_SECRET: ${DOORDASH_WEBHOOK_SECRET:-}
       # FCM push key (see backend/.env.example). Empty = push off.
       FCM_SERVICE_ACCOUNT_JSON: ${FCM_SERVICE_ACCOUNT_JSON:-}
+      # Outgoing email (reset links, invites). Empty host = email off: links are shown to copy.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

@@ -55,6 +55,8 @@ LOGIN_ACCOUNT_IP = Limit("login-account-ip", capacity=5, per_second=1 / 60)
 LOGIN_ACCOUNT = Limit("login-account", capacity=50, per_second=1 / 72)
 LOGIN_IP = Limit("login-ip", capacity=20, per_second=1 / 6)
 KNOWN_IP_DAYS = 90
+# Reset emails per address: 3, then one every 10 minutes, so nobody can flood a mailbox.
+RESET_ACCOUNT = Limit("reset-account", capacity=3, per_second=1 / 600)
 # Receipt scans per person (each one is a Claude call): a stack of 30 at the end of the week,
 # then one a minute. Stops one staff login (or a script with it) from draining the budget.
 RECEIPT_USER = Limit("receipt-user", capacity=30, per_second=1 / 60)

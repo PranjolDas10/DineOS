@@ -3,7 +3,7 @@
 import { useActionState, useState, useTransition } from "react";
 import { Check, CircleAlert, Copy, Link2 } from "lucide-react";
 
-import { createInvite, removeMember, revokeInvite, setRole, type InviteResult } from "./actions";
+import { createInvite, makeResetLink, removeMember, revokeInvite, setRole, type InviteResult, type ResetLinkResult } from "./actions";
 
 type Role = "owner" | "manager" | "staff";
 const ROLES: { value: Role; label: string }[] = [
@@ -21,12 +21,37 @@ function Problem({ id, text }: { id?: string; text: string }) {
   );
 }
 
-export function InviteForm({ canInviteOwner }: { canInviteOwner: boolean }) {
-  const [result, action, pending] = useActionState<InviteResult, FormData>(createInvite, null);
+function CopyLink({ label, url }: { label: string; url: string }) {
   const [copied, setCopied] = useState(false);
   return (
+    <div className="flex gap-2">
+      <input
+        readOnly
+        aria-label={label}
+        value={url}
+        onFocus={(e) => e.currentTarget.select()}
+        className="field min-w-0 flex-1 font-mono text-sm"
+      />
+      <button
+        type="button"
+        className="btn-secondary"
+        onClick={() => navigator.clipboard.writeText(url).then(() => setCopied(true))}
+      >
+        {copied ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}
+        {copied ? "Copied" : "Copy"}
+      </button>
+      <p role="status" className="sr-only">
+        {copied ? "Link copied" : ""}
+      </p>
+    </div>
+  );
+}
+
+export function InviteForm({ canInviteOwner }: { canInviteOwner: boolean }) {
+  const [result, action, pending] = useActionState<InviteResult, FormData>(createInvite, null);
+  return (
     <div className="grid gap-4">
-      <form action={action} className="flex flex-wrap items-end gap-3" onSubmit={() => setCopied(false)}>
+      <form action={action} className="flex flex-wrap items-end gap-3">
         <label className="grid min-w-[14rem] flex-1 gap-1.5 text-sm font-medium">
           Email
           <input name="email" type="email" required className="field" />
@@ -50,28 +75,17 @@ export function InviteForm({ canInviteOwner }: { canInviteOwner: boolean }) {
       {result?.url && (
         <div className="grid gap-2 rounded-md border border-line bg-surface-sunken p-3">
           <p className="text-sm">
-            Send this link to <span className="font-medium">{result.email}</span>. It&apos;s shown only now.
+            {result.emailed ? (
+              <>
+                We emailed the link to <span className="font-medium">{result.email}</span>. You can also send it yourself:
+              </>
+            ) : (
+              <>
+                Send this link to <span className="font-medium">{result.email}</span>. It&apos;s shown only now.
+              </>
+            )}
           </p>
-          <div className="flex gap-2">
-            <input
-              readOnly
-              aria-label="Invite link"
-              value={result.url}
-              onFocus={(e) => e.currentTarget.select()}
-              className="field min-w-0 flex-1 font-mono text-sm"
-            />
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => navigator.clipboard.writeText(result.url!).then(() => setCopied(true))}
-            >
-              {copied ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}
-              {copied ? "Copied" : "Copy"}
-            </button>
-          </div>
-          <p role="status" className="sr-only">
-            {copied ? "Link copied" : ""}
-          </p>
+          <CopyLink key={result.url} label="Invite link" url={result.url} />
         </div>
       )}
     </div>
@@ -128,5 +142,35 @@ export function RevokeButton({ inviteId, email }: { inviteId: string; email: str
     >
       {pending ? "Revoking…" : "Revoke"}
     </button>
+  );
+}
+
+/** For a member who can't get email: a 30-minute link to pass on in person or by text. */
+export function ResetLinkButton({ userId, email }: { userId: string; email: string }) {
+  const [pending, start] = useTransition();
+  const [result, setResult] = useState<ResetLinkResult | null>(null);
+  return (
+    <div className="grid gap-2 max-sm:w-full sm:contents">
+      <button
+        type="button"
+        disabled={pending}
+        aria-label={`Make a password reset link for ${email}`}
+        className="btn-secondary min-h-9 text-sm"
+        onClick={() => start(async () => setResult(await makeResetLink(userId)))}
+      >
+        {pending ? "Making…" : "Reset link"}
+      </button>
+      {result && "error" in result && <Problem text={result.error} />}
+      {result && "url" in result && (
+        <div className="grid w-full basis-full gap-2 rounded-md border border-line bg-surface-sunken p-3">
+          <p className="text-sm">
+            {result.emailed ? "We emailed it to them too. " : ""}
+            Give this to <span className="font-medium">{email}</span>. It works once, for 30 minutes, and signs them out
+            everywhere else.
+          </p>
+          <CopyLink label={`Reset link for ${email}`} url={result.url} />
+        </div>
+      )}
+    </div>
   );
 }

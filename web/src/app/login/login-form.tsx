@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import Link from "next/link";
 import { CircleAlert } from "lucide-react";
 
 import { login } from "../actions";
@@ -20,9 +21,15 @@ export function LoginForm({ demo }: { demo: boolean }) {
           className="field"
         />
       </label>
-      <label className="grid gap-1.5 text-sm font-medium">
-        Password
+      <div className="grid gap-1.5 text-sm font-medium">
+        <div className="flex justify-between">
+          <label htmlFor="password">Password</label>
+          <Link href="/forgot-password" className="link font-normal text-fg-muted">
+            Forgot password?
+          </Link>
+        </div>
         <input
+          id="password"
           name="password"
           type="password"
           autoComplete="current-password"
@@ -30,7 +37,7 @@ export function LoginForm({ demo }: { demo: boolean }) {
           defaultValue={demo ? "demo-password-123" : undefined}
           className="field"
         />
-      </label>
+      </div>
       {error && (
         <p id="login-error" role="alert" className="flex gap-2 rounded-md bg-danger-bg p-3 text-danger">
           <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0" />

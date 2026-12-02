@@ -68,6 +68,14 @@ class Settings(BaseSettings):
     # Unset = derived from JWT_SECRET. Set it in production: changing it (or the JWT secret
     # while this is unset) makes every customer look new again.
     customer_hash_key: str | None = None
+    # Outgoing email (password resets, invites) over SMTP; any free tier works. Unset host =
+    # email off: links are shown to copy instead. Port 465 = TLS, otherwise STARTTLS.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    # The From address, e.g. "DineOS <no-reply@example.com>". Empty = SMTP_USER.
+    smtp_from: str | None = None
     # Firebase service-account key (JSON, raw or base64) for FCM push. Unset = push off.
     fcm_service_account_json: str | None = None
 
