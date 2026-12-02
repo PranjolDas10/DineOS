@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.alerts.router import router as alerts_router
 from app.api import install_problem_handlers
+from app.auth.router import restaurant_router
 from app.auth.router import router as auth_router
 from app.bodylimit import BodyLimit
 from app.checklists.router import router as checklists_router
@@ -51,6 +52,7 @@ install_problem_handlers(app)
 app.add_middleware(RequestContext)
 app.add_middleware(BodyLimit)  # outermost: refuse before anything reads the body
 app.include_router(auth_router)
+app.include_router(restaurant_router)
 app.include_router(inventory_router)
 app.include_router(menu_router)
 app.include_router(receipts_router)

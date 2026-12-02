@@ -5,12 +5,12 @@ from typing import Annotated, Any
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, BackgroundTasks, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from pydantic import AfterValidator, BaseModel, StringConstraints
 from sqlalchemy import text
 
 from app import mailer, ratelimit
-from app.api import Problem
+from app.api import Problem, etag, if_match
 from app.auth import service
 from app.checklists import service as checklists
 from app.config import settings
@@ -54,6 +54,9 @@ class SignupIn(BaseModel):
     currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")] = "USD"
     email: Email
     password: Password
+    # Made by the client (UUIDv7) once per sign-up form: sending it again returns the same
+    # restaurant instead of creating a second one.
+    tenant_id: UUID | None = None
 
 
 class RefreshIn(BaseModel):
@@ -107,6 +110,7 @@ async def signup(body: SignupIn, request: Request) -> Any:
     # Same buckets as login: with an existing email this endpoint checks a password too.
     ip, account = client_ip(request), body.email.lower()
     await ratelimit.check_password_guess(account, ip)
+    await ratelimit.check(ratelimit.SIGNUP_IP, ip)
     tokens = await service.signup(
         body.restaurant,
         body.timezone,
@@ -114,6 +118,7 @@ async def signup(body: SignupIn, request: Request) -> Any:
         body.email,
         body.password,
         on_create=checklists.create_default_template,
+        tenant_id=body.tenant_id,
     )
     await ratelimit.remember_ip(account, ip)
     return tokens
@@ -420,3 +425,63 @@ async def accept_invite(body: AcceptIn, request: Request) -> Any:
     tokens, account = await service.accept_invite(body.token, body.password, guard)
     await ratelimit.remember_ip(account, ip)
     return tokens
+
+
+# --- The restaurant itself (name, clock, currency) ---
+
+restaurant_router = APIRouter(prefix="/v1/restaurant", tags=["restaurant"])
+
+
+class RestaurantOut(BaseModel):
+    name: str
+    timezone: str
+    currency: str
+    version: int
+
+
+class RestaurantPatch(BaseModel):
+    name: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+        | None
+    ) = None
+    timezone: Annotated[str, AfterValidator(_zone)] | None = None
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")] | None = None
+
+
+_RESTAURANT = "SELECT name, timezone, currency, version FROM tenants"
+
+
+@restaurant_router.get("", response_model=RestaurantOut, dependencies=[service.Managers])
+async def get_restaurant(session: service.TenantSession, response: Response) -> Any:
+    row = (await session.execute(text(_RESTAURANT))).one()
+    response.headers["ETag"] = etag(row.version)
+    return row._mapping
+
+
+@restaurant_router.patch("", response_model=RestaurantOut, dependencies=[service.Owners])
+async def update_restaurant(
+    body: RestaurantPatch,
+    version: Annotated[int, Depends(if_match)],
+    session: service.TenantSession,
+    response: Response,
+) -> Any:
+    """Owner only. A time zone change moves every business day, labor day and checklist due
+    time from now on; past days keep the dates they were recorded under."""
+    values = body.model_dump(exclude_unset=True, exclude_none=True)
+    sets = "".join(f"{column} = :{column}, " for column in values)  # columns from the model
+    row = (
+        await session.execute(
+            text(
+                f"UPDATE tenants SET {sets}version = version + 1 WHERE version = :v"
+                " RETURNING name, timezone, currency, version"
+            ),
+            {**values, "v": version},
+        )
+    ).one_or_none()
+    if row is None:
+        raise Problem(412, "The restaurant's settings changed since you read them. Reload.")
+    if "timezone" in values:
+        # Start the checklist day chain for "today" in the new zone (deduplicated by date).
+        await checklists.ensure_schedule(session, await checklists.local_today(session))
+    response.headers["ETag"] = etag(row.version)
+    return row._mapping

@@ -67,6 +67,8 @@ _CONSTRAINT_STATUS = {
     ),
     "menu_items_name_key": (409, "A dish with this name already exists."),
     "recipes_name_key": (409, "A recipe with this name already exists."),
+    "staff_user_key": (409, "This team member is already linked to someone on the schedule."),
+    "staff_member_fkey": (422, "Link a current member of this restaurant."),
     "shifts_no_overlap": (409, "This person already has a shift that overlaps this time."),
     # Two sign-ups with one new email at the same moment: the second loses the unique index.
     "users_email_key": (409, "An account with this email already exists. Sign in instead."),

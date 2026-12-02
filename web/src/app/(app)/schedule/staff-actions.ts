@@ -12,12 +12,14 @@ function done(status: number, error: unknown): SaveError | null {
 }
 
 /** The client's id makes a retry (a double click) one person. */
-export async function createStaff(id: string, name: string, hourlyRateCents: number) {
-  const { error, response } = await (await api()).POST("/v1/staff", { body: { id, name, hourly_rate_cents: hourlyRateCents } });
+type StaffFields = { name: string; hourly_rate_cents: number; user_id: string | null };
+
+export async function createStaff(id: string, fields: StaffFields) {
+  const { error, response } = await (await api()).POST("/v1/staff", { body: { id, ...fields } });
   return done(response.status, error);
 }
 
-export async function updateStaff(id: string, version: number, fields: { name?: string; hourly_rate_cents?: number; active?: boolean }) {
+export async function updateStaff(id: string, version: number, fields: Partial<StaffFields> & { active?: boolean }) {
   const { error, response } = await (await api()).PATCH("/v1/staff/{staff_id}", {
     params: { path: { staff_id: id }, header: { "if-match": `"${version}"` } },
     body: fields,

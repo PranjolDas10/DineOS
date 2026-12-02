@@ -59,8 +59,9 @@ test("an owner invites staff, who join from the link and see only staff pages", 
   await expectAccessible(phone);
   await phone.getByLabel("Choose a password").fill(PASSWORD);
   await phone.getByRole("button", { name: "Join the team" }).click();
-  // Staff land on Alerts, and money pages are not in the nav.
-  await expect(phone.getByRole("heading", { level: 1, name: "Alerts" })).toBeVisible({ timeout: 20_000 });
+  // Staff land on how to get the phone app, and money pages are not in the nav.
+  await expect(phone.getByRole("heading", { level: 1, name: "Get DineOS on your phone" })).toBeVisible({ timeout: 20_000 });
+  await expectAccessible(phone);
   const nav = phone.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link", { name: "Alerts" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Profit" })).toHaveCount(0);

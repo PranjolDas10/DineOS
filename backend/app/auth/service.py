@@ -121,27 +121,52 @@ async def signup(
     email: str,
     password: str,
     on_create: OnCreate,
+    tenant_id: UUID | None = None,
 ) -> dict[str, Any]:
     """Create a restaurant with the caller as its owner, in one transaction: either the
     restaurant, the account, the membership and the defaults (on_create, run inside the new
     tenant) all exist afterwards, or none do. An existing account adds a restaurant to itself
-    by giving its password."""
+    by giving its password.
+
+    Idempotent by the client's tenant_id: a retry or a double-click sends the same id and gets
+    a session in the restaurant the first request made, not a second restaurant."""
     async with SessionLocal() as session, session.begin():
+        # One sign-up per email at a time: a double-click's second request waits here, then
+        # finds the account and the restaurant the first one committed.
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended('signup:' || lower(:e), 0))"),
+            {"e": email},
+        )
         user = await _user_by_email(session, email)
         if user is None:
             user_id = await _new_user(session, email, password)
         elif await _password_ok(user.password_hash, password):
             user_id = user.id
         else:
+            # Worded so it doesn't name an existing account (security review M1). The status still
+            # differs from a new email's 201; closing that needs verify-before-create sign-up.
             raise Problem(
                 409,
-                "An account with this email already exists. Sign in, or enter its password"
-                " to add a restaurant to it.",
+                "We couldn't create a restaurant with this email and password. If you already"
+                " use DineOS, sign in (or reset your password) and add the restaurant from there,"
+                " or enter your existing password here.",
             )
-        tenant_id: UUID = await session.scalar(
-            text("SELECT auth_create_tenant(:n, :tz, :c)"),
-            {"n": restaurant, "tz": timezone, "c": currency},
+        created: UUID | None = await session.scalar(
+            text("SELECT auth_create_tenant(:id, :n, :tz, :c)"),
+            {"id": tenant_id, "n": restaurant, "tz": timezone, "c": currency},
         )
+        if created is None:
+            # This id exists already: the same sign-up again, if this person owns it.
+            owned = any(
+                m.tenant_id == tenant_id and m.role == "owner"
+                for m in await memberships(session, user_id)
+            )
+            if not owned:
+                raise Problem(409, "This sign-up was already used. Reload the page and try again.")
+            assert tenant_id is not None  # created is only None for a given id
+            await set_tenant(session, tenant_id)
+            return await _issue_pair(session, user_id, tenant_id, "owner")
+        tenant_id = created
         await set_tenant(session, tenant_id)
         await session.execute(
             text("INSERT INTO memberships (user_id, role) VALUES (:u, 'owner')"), {"u": user_id}

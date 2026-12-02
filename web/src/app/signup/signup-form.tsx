@@ -3,6 +3,8 @@
 import { useActionState, useEffect, useState } from "react";
 import { CircleAlert } from "lucide-react";
 
+import { uuidv7 } from "@/lib/uuid";
+
 import { signup } from "../actions";
 
 const CURRENCIES = ["USD", "CAD", "GBP", "EUR", "AUD", "INR"];
@@ -10,6 +12,12 @@ const ZONES = Intl.supportedValuesOf("timeZone");
 
 export function SignupForm() {
   const [error, action, pending] = useActionState(signup, null);
+  // One id per visit to this form: a double click or a retry after a timeout sends the same id,
+  // and the API answers with the restaurant the first request made instead of a second one.
+  // Made after mount: an id from the server render would differ from the browser's (hydration).
+  const [tenantId, setTenantId] = useState("");
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-time browser-only value
+  useEffect(() => setTenantId(uuidv7()), []);
   // Controlled, because React resets an uncontrolled form after every action, errors included:
   // a retry must not silently fall back to the default zone or lose what was typed.
   const [fields, setFields] = useState({ restaurant: "", timezone: "America/New_York", currency: "USD", email: "" });
@@ -29,6 +37,7 @@ export function SignupForm() {
   }, []);
   return (
     <form action={action} className="mt-8 grid gap-5" aria-describedby={error ? "signup-error" : undefined}>
+      <input type="hidden" name="tenant_id" value={tenantId} />
       <label className="grid gap-1.5 text-sm font-medium">
         Restaurant name
         <input {...bind("restaurant")} required maxLength={100} autoComplete="organization" className="field" />

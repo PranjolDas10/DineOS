@@ -211,7 +211,7 @@
           "auth"
         ],
         "summary": "Request Password Reset",
-        "description": "Email a 30-minute reset link if the account exists. Always 202 with no body, and the\nemail goes out after the response, so neither the answer nor its timing tells whether the\nemail has an account. Limited per IP and per address (no mailbox flooding).",
+        "description": "Email a 30-minute reset link if the account exists. Always 202 with no body, and the\nlookup, the token and the email all happen after the response, so neither the answer nor\nits timing tells whether the email has an account. Limited per IP and per address.",
         "operationId": "request_password_reset",
         "requestBody": {
           "content": {
@@ -536,7 +536,7 @@
           "auth"
         ],
         "summary": "Create Invite",
-        "description": "The link is shown once: only its hash is stored. Valid for 7 days, works once.",
+        "description": "The link is shown once: only its hash is stored. Valid for 7 days, works once. Emailed\nafter the commit (never a link that didn't save) when email is on.",
         "operationId": "create_invite",
         "requestBody": {
           "content": {
@@ -733,6 +733,95 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TokenPair"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/restaurant": {
+      "get": {
+        "tags": [
+          "restaurant"
+        ],
+        "summary": "Get Restaurant",
+        "operationId": "get_restaurant",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestaurantOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "restaurant"
+        ],
+        "summary": "Update Restaurant",
+        "description": "Owner only. A time zone change moves every business day, labor day and checklist due\ntime from now on; past days keep the dates they were recorded under.",
+        "operationId": "update_restaurant",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestaurantPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestaurantOut"
                 }
               }
             }
@@ -7148,7 +7237,7 @@
             "type": "string",
             "maxLength": 254,
             "minLength": 3,
-            "pattern": "^[^@\\s]+@[^@\\s]+$",
+            "pattern": "^[^@\\s<>,;:\"]+@[^@\\s<>,;:\"]+$",
             "title": "Email"
           },
           "role": {
@@ -7513,7 +7602,7 @@
             "type": "string",
             "maxLength": 254,
             "minLength": 3,
-            "pattern": "^[^@\\s]+@[^@\\s]+$",
+            "pattern": "^[^@\\s<>,;:\"]+@[^@\\s<>,;:\"]+$",
             "title": "Email"
           },
           "password": {
@@ -9804,7 +9893,7 @@
             "type": "string",
             "maxLength": 254,
             "minLength": 3,
-            "pattern": "^[^@\\s]+@[^@\\s]+$",
+            "pattern": "^[^@\\s<>,;:\"]+@[^@\\s<>,;:\"]+$",
             "title": "Email"
           }
         },
@@ -9813,6 +9902,76 @@
           "email"
         ],
         "title": "ResetRequestIn"
+      },
+      "RestaurantOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "timezone",
+          "currency",
+          "version"
+        ],
+        "title": "RestaurantOut"
+      },
+      "RestaurantPatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          }
+        },
+        "type": "object",
+        "title": "RestaurantPatch"
       },
       "RoleIn": {
         "properties": {
@@ -10178,7 +10337,7 @@
             "type": "string",
             "maxLength": 254,
             "minLength": 3,
-            "pattern": "^[^@\\s]+@[^@\\s]+$",
+            "pattern": "^[^@\\s<>,;:\"]+@[^@\\s<>,;:\"]+$",
             "title": "Email"
           },
           "password": {
@@ -10186,6 +10345,18 @@
             "maxLength": 1024,
             "minLength": 1,
             "title": "Password"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
           }
         },
         "type": "object",
@@ -10221,6 +10392,18 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Hourly Rate Cents"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
           }
         },
         "type": "object",
@@ -10249,6 +10432,18 @@
             "type": "boolean",
             "title": "Active"
           },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -10270,6 +10465,7 @@
           "name",
           "hourly_rate_cents",
           "active",
+          "user_id",
           "version",
           "created_at",
           "updated_at"
@@ -10313,6 +10509,18 @@
               }
             ],
             "title": "Active"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
           }
         },
         "type": "object",

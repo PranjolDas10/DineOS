@@ -15,12 +15,15 @@ class StaffCreate(BaseModel):
     id: UUID | None = None
     name: Name
     hourly_rate_cents: Annotated[int, Field(ge=0)]
+    # The team member (user id) who signs in as this person; links "my shifts" to an account.
+    user_id: UUID | None = None
 
 
 class StaffUpdate(BaseModel):
     name: Name | None = None
     hourly_rate_cents: Annotated[int, Field(ge=0)] | None = None
     active: bool | None = None
+    user_id: UUID | None = None  # null unlinks
 
 
 class StaffOut(BaseModel):
@@ -29,6 +32,7 @@ class StaffOut(BaseModel):
     name: str
     hourly_rate_cents: int
     active: bool
+    user_id: UUID | None
     version: int
     created_at: datetime
     updated_at: datetime
