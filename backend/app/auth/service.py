@@ -37,7 +37,9 @@ Role = Literal["owner", "manager", "staff"]
 # Who may see money (profit, costs, prices, sales, wages) and run the restaurant's settings.
 MANAGERS: tuple[Role, ...] = ("owner", "manager")
 INVITE_TTL = timedelta(days=7)
+RESET_TTL = timedelta(minutes=30)
 MIN_PASSWORD = 8
+_RANK: dict[str, int] = {"staff": 0, "manager": 1, "owner": 2}
 
 _hasher = PasswordHasher()  # argon2id with the library's OWASP-aligned defaults
 # Verified against when the email is unknown, so both paths take the same time
@@ -75,10 +77,14 @@ async def _user_by_email(session: AsyncSession, email: str) -> Row[Any] | None:
     ).one_or_none()
 
 
-async def _new_user(session: AsyncSession, email: str, password: str) -> UUID:
+async def _hash_new_password(password: str) -> str:
     if len(password) < MIN_PASSWORD:
         raise Problem(422, f"Use a password of at least {MIN_PASSWORD} characters.")
-    password_hash = await asyncio.to_thread(hash_password, password)
+    return await asyncio.to_thread(hash_password, password)
+
+
+async def _new_user(session: AsyncSession, email: str, password: str) -> UUID:
+    password_hash = await _hash_new_password(password)
     user_id: UUID = await session.scalar(
         text("SELECT auth_create_user(:e, :h)"), {"e": email, "h": password_hash}
     )
@@ -276,6 +282,101 @@ async def _issue_pair(
     }
 
 
+# --- Passwords: reset by link, change, sign out everywhere ---
+
+
+async def request_password_reset(email: str) -> str | None:
+    """A 30-minute single-use reset token for the account with this email, or None when there
+    is no such account. The caller answers the same either way (no account enumeration).
+    A newer link replaces an older unused one."""
+    async with SessionLocal() as session, session.begin():
+        user = await _user_by_email(session, email)
+        if user is None:
+            return None
+        token, token_hash = new_secret()
+        await session.execute(
+            text("SELECT auth_create_password_reset(:u, :h, :ttl, NULL)"),
+            {"u": user.id, "h": token_hash, "ttl": RESET_TTL},
+        )
+        return token
+
+
+async def reset_password(token: str, password: str) -> dict[str, Any]:
+    """Use the link once: set the password, end every session in every restaurant (whoever
+    knew the old password is signed out), and sign in to the oldest restaurant."""
+    password_hash = await _hash_new_password(password)
+    async with SessionLocal() as session, session.begin():
+        user_id: UUID | None = await session.scalar(
+            text("SELECT auth_reset_password(:t, :h)"),
+            {"t": hash_secret(token), "h": password_hash},
+        )
+        if user_id is None:
+            raise Problem(410, "This reset link was already used or is older than 30 minutes.")
+        joined = await memberships(session, user_id)
+        if not joined:
+            raise Problem(403, "This account isn't part of any restaurant any more.")
+        await set_tenant(session, joined[0].tenant_id)
+        return await _issue_pair(session, user_id, joined[0].tenant_id, joined[0].role)
+
+
+async def member_reset_link(
+    session: AsyncSession, caller: UUID, caller_role: str, tenant_id: UUID, user_id: UUID
+) -> dict[str, Any]:
+    """For a team member who can't get email: the owner or manager hands them a reset link.
+    Only for someone below the caller's role, and only if this is their only restaurant: a
+    link is a way into the account, and the caller must not gain one into another restaurant."""
+    if user_id == caller:
+        raise Problem(409, "Change your own password from Account.")
+    target = (
+        await session.execute(
+            text(
+                "SELECT m.role, u.email FROM memberships m JOIN users u ON u.id = m.user_id"
+                " WHERE m.user_id = :u"
+            ),
+            {"u": user_id},
+        )
+    ).one_or_none()
+    if target is None:
+        raise Problem(404, "Member not found.")
+    if _RANK[target.role] >= _RANK[caller_role]:
+        raise Problem(403, "Only an owner can make a reset link for a manager or another owner.")
+    if any(m.tenant_id != tenant_id for m in await memberships(session, user_id)):
+        raise Problem(
+            409,
+            "They also belong to another restaurant, so only they can reset their password:"
+            ' "Forgot password" on the sign-in page.',
+        )
+    token, token_hash = new_secret()
+    expires_at = await session.scalar(
+        text("SELECT auth_create_password_reset(:u, :h, :ttl, :by)"),
+        {"u": user_id, "h": token_hash, "ttl": RESET_TTL, "by": caller},
+    )
+    return {"token": token, "expires_at": expires_at, "email": target.email}
+
+
+async def change_password(
+    session: AsyncSession, user_id: UUID, tenant_id: UUID, role: str, current: str, new: str
+) -> dict[str, Any]:
+    """Signed in, knows the current password. Every other session ends; this one gets a new pair."""
+    password_hash = await session.scalar(
+        text("SELECT password_hash FROM users WHERE id = :u"), {"u": user_id}
+    )
+    if not await _password_ok(password_hash, current):
+        # Not 401: that means "your session is gone" to every client.
+        raise Problem(422, "Your current password isn't right.")
+    await session.execute(
+        text("SELECT auth_set_password(:u, :h)"),
+        {"u": user_id, "h": await _hash_new_password(new)},
+    )
+    return await _issue_pair(session, user_id, tenant_id, role)
+
+
+async def logout_everywhere(session: AsyncSession, user_id: UUID) -> None:
+    """Every refresh token of this person, in every restaurant. Access tokens already handed out
+    run out within ACCESS_TTL (15 minutes)."""
+    await session.execute(text("SELECT auth_revoke_sessions(:u)"), {"u": user_id})
+
+
 # --- Team: members and invites (all inside the caller's tenant) ---
 
 
@@ -339,19 +440,18 @@ async def create_invite(
     )
     if member:
         raise Problem(409, "This person is already on the team.")
-    await session.execute(
-        text(
-            "UPDATE invites SET revoked_at = now() WHERE lower(email) = lower(:e)"
-            " AND accepted_at IS NULL AND revoked_at IS NULL"
-        ),
-        {"e": email},
-    )
+    # One pending invite per email (partial unique index): a new one replaces its link and
+    # role in place, so two managers inviting the same person at once leave one live link.
     token, token_hash = new_secret()
     row = (
         await session.execute(
             text(
-                "INSERT INTO invites (email, role, token_hash, expires_at)"
-                f" VALUES (:e, :r, :h, :x) RETURNING {_INVITE_COLUMNS}"
+                "INSERT INTO invites (email, role, token_hash, expires_at) VALUES (:e, :r, :h, :x)"
+                " ON CONFLICT (tenant_id, lower(email))"
+                " WHERE accepted_at IS NULL AND revoked_at IS NULL"
+                " DO UPDATE SET email = EXCLUDED.email, role = EXCLUDED.role,"
+                " token_hash = EXCLUDED.token_hash, expires_at = EXCLUDED.expires_at,"
+                f" created_at = now() RETURNING {_INVITE_COLUMNS}"
             ),
             {"e": email, "r": role, "h": token_hash, "x": datetime.now(UTC) + INVITE_TTL},
         )

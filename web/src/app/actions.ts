@@ -59,6 +59,32 @@ export async function acceptInvite(_: string | null, form: FormData): Promise<st
   redirect("/");
 }
 
+/** Always the same answer: the API doesn't say whether the email has an account. */
+export type ResetRequest = { sentTo: string } | { error: string } | null;
+
+export async function requestReset(_: ResetRequest, form: FormData): Promise<ResetRequest> {
+  const email = String(form.get("email") ?? "").trim();
+  const response = await authRequest("password-reset", { email }).catch(() => null);
+  if (response?.status === 429) return { error: TOO_MANY };
+  if (response?.status === 422) return { error: "Enter the email you sign in with." };
+  if (!response?.ok) return { error: UNREACHABLE };
+  return { sentTo: email };
+}
+
+export async function resetPassword(_: string | null, form: FormData): Promise<string | null> {
+  const response = await authRequest("password-reset/confirm", {
+    token: String(form.get("token") ?? ""),
+    password: String(form.get("password") ?? ""),
+  }).catch(() => null);
+  if (response?.status === 410 || response?.status === 422 || response?.status === 403) {
+    return (await detail(response)) ?? "This link can't be used. Ask for a new one.";
+  }
+  if (response?.status === 429) return TOO_MANY;
+  if (!response?.ok) return UNREACHABLE;
+  storeTokens(await cookies(), await response.json());
+  redirect("/");
+}
+
 /** Trades this session's refresh token for one in another restaurant (the old one is spent). */
 export async function switchRestaurant(tenantId: string) {
   const jar = await cookies();
