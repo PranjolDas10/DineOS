@@ -7,18 +7,20 @@ import { api } from "@/lib/api";
 type Role = "owner" | "manager" | "staff";
 export type InviteResult = { url?: string; email?: string; error?: string } | null;
 
-async function problem(response: Response, fallback: string) {
-  const body = await response.json().catch(() => null);
-  return typeof body?.detail === "string" ? body.detail : fallback;
+/** The API's problem+json detail. openapi-fetch has already read the body into `error`, so
+ * the Response itself can't be read again. */
+function problem(error: unknown, fallback: string) {
+  const detail = (error as { detail?: unknown } | undefined)?.detail;
+  return typeof detail === "string" ? detail : fallback;
 }
 
 export async function createInvite(_: InviteResult, form: FormData): Promise<InviteResult> {
   const client = await api(); // re-checks the session: a Server Action is a public endpoint
   const email = String(form.get("email") ?? "").trim();
-  const { data, response } = await client.POST("/v1/auth/invites", {
+  const { data, error } = await client.POST("/v1/auth/invites", {
     body: { email, role: String(form.get("role") ?? "staff") as Role },
   });
-  if (!data) return { error: await problem(response, "Couldn't create the invite. Try again.") };
+  if (!data) return { error: problem(error, "Couldn't create the invite. Try again.") };
   revalidatePath("/settings/team");
   return { url: data.url, email: data.email };
 }
@@ -31,17 +33,17 @@ export async function revokeInvite(inviteId: string) {
 
 export async function setRole(userId: string, role: Role): Promise<string | null> {
   const client = await api();
-  const { response } = await client.PATCH("/v1/auth/members/{user_id}", {
+  const { response, error } = await client.PATCH("/v1/auth/members/{user_id}", {
     params: { path: { user_id: userId } },
     body: { role },
   });
   revalidatePath("/settings/team");
-  return response.ok ? null : await problem(response, "Couldn't change the role.");
+  return response.ok ? null : problem(error, "Couldn't change the role.");
 }
 
 export async function removeMember(userId: string): Promise<string | null> {
   const client = await api();
-  const { response } = await client.DELETE("/v1/auth/members/{user_id}", { params: { path: { user_id: userId } } });
+  const { response, error } = await client.DELETE("/v1/auth/members/{user_id}", { params: { path: { user_id: userId } } });
   revalidatePath("/settings/team");
-  return response.ok ? null : await problem(response, "Couldn't remove this person.");
+  return response.ok ? null : problem(error, "Couldn't remove this person.");
 }
