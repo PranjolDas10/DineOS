@@ -45,7 +45,15 @@ def _share(parses: int, tokens: int) -> float:
 
 
 async def _spend_one_parse(session: AsyncSession) -> None:
-    """Refuse a parse over this month's budget; warn the owner once when crossing WARN_AT."""
+    """Refuse a parse over this month's budget; warn the owner once a month at WARN_AT."""
+    # One registration at a time per restaurant (until commit), so two at once can't both
+    # take the last scan.
+    await session.execute(
+        text(
+            "SELECT pg_advisory_xact_lock("
+            "hashtextextended('receipt-budget:' || current_tenant_id()::text, 0))"
+        )
+    )
     parses, tokens = await parse_usage(session)
     before = _share(parses, tokens)
     after = _share(parses + 1, tokens + EST_TOKENS_PER_PARSE)
@@ -57,7 +65,13 @@ async def _spend_one_parse(session: AsyncSession) -> None:
             "This restaurant has used this month's receipt scanning. It starts again on the 1st.",
             {"Retry-After": str(int((first - now).total_seconds()) + 1)},
         )
-    if before < WARN_AT <= after:
+    warned = await session.scalar(
+        text(
+            "SELECT 1 FROM alerts WHERE kind = 'receipt_budget'"
+            " AND created_at >= date_trunc('month', now(), 'UTC') LIMIT 1"
+        )
+    )
+    if before < WARN_AT <= after and not warned:
         await alerts.notify(
             session,
             "receipt_budget",
