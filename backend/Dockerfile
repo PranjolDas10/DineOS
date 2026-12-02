@@ -16,4 +16,7 @@ COPY --from=build --chown=app:app /app /app
 ENV PATH="/app/.venv/bin:$PATH"
 USER app
 EXPOSE 8000
+# One process per container; scale with more containers (--scale api=N). Measured: uvicorn 0.54
+# --workers binds its own socket without IPPROTO_TCP, so asyncio skips TCP_NODELAY and keep-alive
+# responses stall ~40 ms on delayed ACKs (/healthz at 20 clients: 1,000-1,200 -> 450 req/s).
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
