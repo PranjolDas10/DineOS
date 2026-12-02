@@ -37,7 +37,7 @@ async function browserIp(): Promise<string | null> {
 /** Sign-in calls come from this server, so the API would see one IP for every browser and its
  * per-IP limits would lock everyone out together. Pass the browser's IP, vouched for by the
  * secret only this server and the API share. */
-async function clientIpHeaders(): Promise<Record<string, string>> {
+export async function clientIpHeaders(): Promise<Record<string, string>> {
   const secret = process.env.BFF_SHARED_SECRET;
   const ip = secret ? await browserIp() : null;
   return secret && ip ? { "X-DineOS-BFF": secret, "X-DineOS-Client-IP": ip } : {};

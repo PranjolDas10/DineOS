@@ -339,7 +339,7 @@ async def member_reset_link(
     if target is None:
         raise Problem(404, "Member not found.")
     if _RANK[target.role] >= _RANK[caller_role]:
-        raise Problem(403, "Only an owner can make a reset link for a manager or another owner.")
+        raise Problem(403, "You can make reset links only for people below your role.")
     if any(m.tenant_id != tenant_id for m in await memberships(session, user_id)):
         raise Problem(
             409,

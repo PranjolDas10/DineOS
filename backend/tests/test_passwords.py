@@ -37,6 +37,7 @@ def outbox(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, str]]:
         return True
 
     monkeypatch.setattr(mailer, "send", fake_send)
+    monkeypatch.setattr(mailer, "enabled", lambda: True)
     return sent
 
 
@@ -75,6 +76,8 @@ async def test_forgot_password_resets_once_and_signs_out_everywhere(
         (unknown.status_code, unknown.content) == (known.status_code, known.content) == (202, b"")
     )
     assert [m["to"] for m in outbox] == [who.upper()]
+    # Addresses go into a To: header: nothing that could add a second recipient.
+    assert (await forgot(client, f"Bob <{who}>")).status_code == 422
     token = link_token(outbox[0]["body"], "reset-password")
     assert outbox[0]["body"].startswith("Someone asked")
     assert settings.web_url.rstrip("/") + "/reset-password/" in outbox[0]["body"]

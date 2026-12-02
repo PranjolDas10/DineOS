@@ -33,8 +33,9 @@ def _deliver(message: EmailMessage) -> None:
             smtp.ehlo()
             if smtp.has_extn("starttls"):
                 smtp.starttls(context=tls)
-            elif settings.smtp_user:
-                raise smtplib.SMTPException("SMTP server offers no TLS; not sending the password")
+            elif host not in ("localhost", "127.0.0.1", "::1"):
+                # Messages hold one-time links: never send them in the clear across a network.
+                raise smtplib.SMTPException("SMTP server offers no TLS; not sending")
         if settings.smtp_user:
             smtp.login(settings.smtp_user, settings.smtp_password or "")
         smtp.send_message(message)

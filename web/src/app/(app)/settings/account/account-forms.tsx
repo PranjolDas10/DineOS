@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useTransition } from "react";
+import { useActionState, useState, useTransition } from "react";
 import { Check, CircleAlert, LogOut } from "lucide-react";
 
 import { changePassword, signOutEverywhere, type PasswordResult } from "./actions";
@@ -51,17 +51,28 @@ export function PasswordForm({ email }: { email: string }) {
 
 export function SignOutEverywhere() {
   const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
   return (
-    <button
-      type="button"
-      disabled={pending}
-      className="btn-secondary justify-self-start"
-      onClick={() => {
-        if (confirm("Sign out on every device? You'll need your password to sign back in.")) start(() => signOutEverywhere());
-      }}
-    >
-      <LogOut aria-hidden className="size-4" />
-      {pending ? "Signing out…" : "Sign out everywhere"}
-    </button>
+    <div className="grid gap-3">
+      <button
+        type="button"
+        disabled={pending}
+        className="btn-secondary justify-self-start"
+        onClick={() => {
+          if (confirm("Sign out on every device? You'll need your password to sign back in.")) {
+            start(async () => setError(await signOutEverywhere()));
+          }
+        }}
+      >
+        <LogOut aria-hidden className="size-4" />
+        {pending ? "Signing out…" : "Sign out everywhere"}
+      </button>
+      {error && (
+        <p role="alert" className="flex gap-2 rounded-md bg-danger-bg p-3 text-sm text-danger">
+          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

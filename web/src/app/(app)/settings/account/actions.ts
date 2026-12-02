@@ -26,9 +26,11 @@ export async function changePassword(_: PasswordResult, form: FormData): Promise
   return { error: typeof detail === "string" ? detail : "Couldn't change the password. Try again." };
 }
 
-export async function signOutEverywhere() {
+/** Returns an error only if the server didn't confirm: never claim devices are signed out when they aren't. */
+export async function signOutEverywhere(): Promise<string | null> {
   const client = await api();
-  await client.POST("/v1/auth/logout-all");
+  const { response } = await client.POST("/v1/auth/logout-all").catch(() => ({ response: null }));
+  if (!response?.ok) return "Couldn't sign out the other devices. Try again in a moment.";
   const jar = await cookies();
   jar.delete(ACCESS);
   jar.delete(REFRESH);
