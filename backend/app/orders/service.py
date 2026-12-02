@@ -358,36 +358,47 @@ async def order_for_posting(session: AsyncSession, order_id: UUID) -> dict[str, 
     }
 
 
+# Sales in a window: orders first (orders_placed_idx), then each order's items by key. The items
+# sit in an OFFSET 0 subquery so the planner can't turn this into a hash join over every item the
+# restaurant ever sold: statistics are global, so it guesses one tenant's window badly and picks
+# the scan (205 ms at two years of data; this shape reads only the window, about 10 ms).
+_WINDOW_ITEMS = """
+FROM orders o CROSS JOIN LATERAL (
+    SELECT name, menu_item_id, quantity, line_total_cents FROM order_items i
+    WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id AND i.menu_item_id IS {match} NULL
+    OFFSET 0
+) i
+WHERE o.placed_at >= :since AND o.status <> 'cancelled'
+"""
+
+
 async def units_sold(session: AsyncSession, since: datetime) -> dict[UUID, Decimal]:
     """Public read: how many of each menu item sold since a moment (mapped items only)."""
     rows = await session.execute(
-        select(OrderItem.menu_item_id, func.sum(OrderItem.quantity))
-        .join(Order, Order.id == OrderItem.order_id)
-        .where(Order.placed_at >= since, Order.status != "cancelled")
-        .where(OrderItem.menu_item_id.is_not(None))
-        .group_by(OrderItem.menu_item_id)
+        text(
+            "SELECT i.menu_item_id, sum(i.quantity)"
+            + _WINDOW_ITEMS.format(match="NOT")
+            + " GROUP BY i.menu_item_id"
+        ),
+        {"since": since},
     )
-    return {menu_item_id: qty for menu_item_id, qty in rows if menu_item_id is not None}
+    return {menu_item_id: qty for menu_item_id, qty in rows}
 
 
 async def unmatched_sales(session: AsyncSession, since: datetime) -> list[dict[str, Any]]:
     """Sold item names that map to no menu item, biggest sales first. These sales carry no
     food cost in the ledger, so profit is overstated by whatever they cost to make. The fix
     is the owner's: add or rename the menu item, then replay."""
-    name, sales = func.lower(OrderItem.name), func.sum(OrderItem.line_total_cents)
     rows = await session.execute(
-        select(
-            func.min(OrderItem.name).label("name"),
-            func.sum(OrderItem.quantity).label("quantity"),
-            sales.label("sales_cents"),
-            func.count(func.distinct(Order.id)).label("orders"),
-            func.max(Order.placed_at).label("last_sold_at"),
-        )
-        .join(Order, Order.id == OrderItem.order_id)
-        .where(Order.placed_at >= since, Order.status != "cancelled")
-        .where(OrderItem.menu_item_id.is_(None))
-        .group_by(name)  # the menu match ignores case, so the grouping does too
-        .order_by(sales.desc(), name)
+        text(
+            "SELECT min(i.name) AS name, sum(i.quantity) AS quantity,"
+            " sum(i.line_total_cents) AS sales_cents, count(DISTINCT o.id) AS orders,"
+            " max(o.placed_at) AS last_sold_at"
+            + _WINDOW_ITEMS.format(match="")
+            # The menu match ignores case, so the grouping does too.
+            + " GROUP BY lower(i.name) ORDER BY sales_cents DESC, lower(i.name)"
+        ),
+        {"since": since},
     )
     return [dict(row) for row in rows.mappings()]
 

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import jobs
 from app.inventory import service as inventory
+from app.ledger import rollup
 from app.ledger.posting import (
     Entry,
     allocate,
@@ -62,6 +63,7 @@ async def _post(
             for e in entries
         ],
     )
+    await rollup.add(session, business_date, channel, entries)
 
 
 @jobs.job("post_order")
@@ -237,11 +239,8 @@ async def profit_report(session: AsyncSession, first: date, last: date) -> dict[
     Labor comes from the schedule and is allocated to channels by their share of revenue."""
     rows = await session.execute(
         text(
-            "SELECT t.business_date, e.channel, e.account, e.menu_item_id,"
-            " sum(e.amount_cents) AS cents"
-            " FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.transaction_id"
-            " WHERE t.business_date BETWEEN :a AND :b"
-            " GROUP BY t.business_date, e.channel, e.account, e.menu_item_id"
+            "SELECT business_date, channel, account, menu_item_id, amount_cents"
+            " FROM ledger_daily WHERE business_date BETWEEN :a AND :b"
         ),
         {"a": first, "b": last},
     )
@@ -334,9 +333,8 @@ async def revenue_by_dish(session: AsyncSession, since: date) -> dict[UUID | Non
     items that match no dish)."""
     rows = await session.execute(
         text(
-            "SELECT e.menu_item_id, sum(-e.amount_cents) FROM ledger_entries e"
-            " JOIN ledger_transactions t ON t.id = e.transaction_id"
-            " WHERE e.account = 'revenue' AND t.business_date >= :s GROUP BY e.menu_item_id"
+            "SELECT menu_item_id, sum(-amount_cents) FROM ledger_daily"
+            " WHERE account = 'revenue' AND business_date >= :s GROUP BY menu_item_id"
         ),
         {"s": since},
     )

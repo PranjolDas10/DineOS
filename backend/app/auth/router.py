@@ -481,7 +481,7 @@ async def update_restaurant(
     if row is None:
         raise Problem(412, "The restaurant's settings changed since you read them. Reload.")
     if "timezone" in values:
-        # Start the checklist day chain for "today" in the new zone (deduplicated by date).
-        await checklists.ensure_schedule(session, await checklists.local_today(session))
+        # Today's runs and the day chain in the new zone (both deduplicated by date).
+        await checklists.refresh_today(session)
     response.headers["ETag"] = etag(row.version)
     return row._mapping

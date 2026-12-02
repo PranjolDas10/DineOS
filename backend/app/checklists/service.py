@@ -4,7 +4,8 @@ off (online or offline), and an alert fires if a run isn't finished by its due t
 Scheduling uses the job queue only:
 - checklist_day(D) creates D's runs, then enqueues checklist_day(D+1) for local midnight.
   dedupe_key "checklist_day:<date>" makes each day's job at-most-once, so the chain can't fork;
-  ensure_schedule() re-seeds it if it ever breaks (it runs on every "today" request).
+  If a day's job fails for good, its give-up hook still schedules the next day, and every
+  template write re-seeds the chain (ensure_schedule). GET /today only reads.
 - Creating a run enqueues checklist_overdue(run) for the run's due time.
 """
 
@@ -32,13 +33,13 @@ def local_midnight(day: date, tz: ZoneInfo) -> datetime:
     return datetime.combine(day, time(0), tz)
 
 
-async def local_today(session: AsyncSession) -> date:
-    return datetime.now(await tenant_tz(session)).date()
+async def local_today(session: AsyncSession, tz: ZoneInfo | None = None) -> date:
+    return datetime.now(tz or await tenant_tz(session)).date()
 
 
-async def materialize(session: AsyncSession, day: date) -> None:
+async def materialize(session: AsyncSession, day: date, tz: ZoneInfo | None = None) -> None:
     """Create the day's runs from active templates. Idempotent (one run per template per day)."""
-    tz = await tenant_tz(session)
+    tz = tz or await tenant_tz(session)
     templates = await session.scalars(
         select(Template).where(Template.active, any_(Template.days_of_week) == day.weekday())
     )
@@ -62,20 +63,31 @@ async def materialize(session: AsyncSession, day: date) -> None:
 
 
 async def _schedule_day(session: AsyncSession, day: date, run_after: datetime | None) -> None:
-    await jobs.enqueue(
-        session,
-        "checklist_day",
-        {"date": day.isoformat()},
-        run_after=run_after,
-        dedupe_key=f"checklist_day:{day}",  # at most one job per day: the chain can't fork
+    key = f"checklist_day:{day}"  # at most one job per day: the chain can't fork
+    queued = await jobs.enqueue(
+        session, "checklist_day", {"date": day.isoformat()}, run_after=run_after, dedupe_key=key
     )
+    if queued is None and run_after is not None:  # already waiting: re-time it (new timezone)
+        await session.execute(
+            text("UPDATE jobs SET run_after = :r WHERE dedupe_key = :k AND status = 'queued'"),
+            {"r": run_after, "k": key},
+        )
 
 
-async def ensure_schedule(session: AsyncSession, today: date) -> None:
+async def ensure_schedule(session: AsyncSession, today: date, tz: ZoneInfo | None = None) -> None:
     """Seed (or re-seed) the daily chain: today's job now, tomorrow's at local midnight."""
     tomorrow = today + timedelta(days=1)
     await _schedule_day(session, today, None)
-    await _schedule_day(session, tomorrow, local_midnight(tomorrow, await tenant_tz(session)))
+    await _schedule_day(session, tomorrow, local_midnight(tomorrow, tz or await tenant_tz(session)))
+
+
+async def refresh_today(session: AsyncSession) -> None:
+    """After a template write: today's runs now (the day's job may have run already, and its
+    dedupe key stops it running again), and the chain re-seeded."""
+    tz = await tenant_tz(session)
+    today = await local_today(session, tz)
+    await materialize(session, today, tz)
+    await ensure_schedule(session, today, tz)
 
 
 DEFAULT_CLOSING = [
@@ -103,15 +115,18 @@ async def create_default_template(session: AsyncSession) -> None:
             "items": [{"id": str(uuid.uuid4()), "label": label} for label in DEFAULT_CLOSING],
         },
     )
-    await ensure_schedule(session, await local_today(session))
+    await refresh_today(session)  # tonight's run exists before the worker picks up the job
 
 
-@jobs.job("checklist_day")
-async def checklist_day(session: AsyncSession, payload: dict[str, Any]) -> None:
-    day = date.fromisoformat(payload["date"])
-    await materialize(session, day)
-    tomorrow = day + timedelta(days=1)
+async def _next_day(session: AsyncSession, payload: dict[str, Any], error: str = "") -> None:
+    tomorrow = date.fromisoformat(payload["date"]) + timedelta(days=1)
     await _schedule_day(session, tomorrow, local_midnight(tomorrow, await tenant_tz(session)))
+
+
+@jobs.job("checklist_day", on_give_up=_next_day)  # a day that fails for good can't end the chain
+async def checklist_day(session: AsyncSession, payload: dict[str, Any]) -> None:
+    await materialize(session, date.fromisoformat(payload["date"]))
+    await _next_day(session, payload)
 
 
 @jobs.job("checklist_overdue")
@@ -144,51 +159,69 @@ async def _names(session: AsyncSession, user_ids: set[UUID]) -> dict[UUID, str]:
 
 
 async def run_state(session: AsyncSession, run: Run) -> dict[str, Any]:
+    return (await run_states(session, [run]))[0]
+
+
+async def run_states(session: AsyncSession, runs: list[Run]) -> list[dict[str, Any]]:
     """Each item's state is its check event with the latest checked_at (tie: highest id).
     Arrival order doesn't matter, so offline phones syncing late can't flip newer state.
     A checked item shows the photo attached to that latest check (photo proof of this check,
-    never an older one)."""
+    never an older one). Two queries for any number of runs: latest checks, then names."""
+    if not runs:
+        return []
     latest = await session.execute(
-        select(Check.item_id, Check.checked, Check.photo_key, Check.checked_at, Check.checked_by)
-        .where(Check.run_id == run.id)
-        .ext(distinct_on(Check.item_id))
-        .order_by(Check.item_id, Check.checked_at.desc(), Check.id.desc())
+        select(
+            Check.run_id,
+            Check.item_id,
+            Check.checked,
+            Check.photo_key,
+            Check.checked_at,
+            Check.checked_by,
+        )
+        .where(Check.run_id.in_([r.id for r in runs]))
+        .ext(distinct_on(Check.run_id, Check.item_id))
+        .order_by(Check.run_id, Check.item_id, Check.checked_at.desc(), Check.id.desc())
     )
-    state = {row.item_id: row for row in latest}
+    state = {(row.run_id, row.item_id): row for row in latest}
     names = await _names(session, {r.checked_by for r in state.values() if r.checked_by})
-    items = []
-    for i in run.items:
-        row = state.get(UUID(i["id"]))
-        done = row is not None and row.checked
-        items.append(
+    out = []
+    for run in runs:
+        items = []
+        for i in run.items:
+            row = state.get((run.id, UUID(i["id"])))
+            done = row is not None and row.checked
+            items.append(
+                {
+                    **i,
+                    "checked": done,
+                    "checked_at": row.checked_at if row and done else None,
+                    "checked_by": names.get(row.checked_by)
+                    if row and done and row.checked_by
+                    else None,
+                    "photo_url": storage.presign_get(row.photo_key)
+                    if row and done and row.photo_key
+                    else None,
+                }
+            )
+        out.append(
             {
-                **i,
-                "checked": done,
-                "checked_at": row.checked_at if row and done else None,
-                "checked_by": names.get(row.checked_by)
-                if row and done and row.checked_by
-                else None,
-                "photo_url": storage.presign_get(row.photo_key)
-                if row and done and row.photo_key
-                else None,
+                "id": run.id,
+                "template_id": run.template_id,
+                "name": run.name,
+                "business_date": run.business_date,
+                "due_at": run.due_at,
+                "completed_at": run.completed_at,
+                "items": items,
+                "done": sum(i["checked"] for i in items),
+                "total": len(items),
             }
         )
-    return {
-        "id": run.id,
-        "template_id": run.template_id,
-        "name": run.name,
-        "business_date": run.business_date,
-        "due_at": run.due_at,
-        "completed_at": run.completed_at,
-        "items": items,
-        "done": sum(i["checked"] for i in items),
-        "total": len(items),
-    }
+    return out
 
 
 async def runs_for(session: AsyncSession, day: date) -> list[dict[str, Any]]:
     runs = await session.scalars(select(Run).where(Run.business_date == day).order_by(Run.due_at))
-    return [await run_state(session, run) for run in runs]
+    return await run_states(session, list(runs))
 
 
 async def history(session: AsyncSession, cursor: UUID | None, limit: int) -> dict[str, Any]:
@@ -200,7 +233,7 @@ async def history(session: AsyncSession, cursor: UUID | None, limit: int) -> dic
     runs = list(await session.scalars(stmt))
     more = len(runs) > limit
     return {
-        "items": [await run_state(session, r) for r in runs[:limit]],
+        "items": await run_states(session, runs[:limit]),
         "next_cursor": runs[limit - 1].id if more else None,
     }
 
