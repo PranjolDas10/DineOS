@@ -307,6 +307,10 @@ async def seed(password: str, reset: bool = False) -> None:
             text("INSERT INTO memberships (tenant_id, user_id, role) VALUES (:t, :u, 'staff')"),
             {"t": tenant, "u": staff_id},
         )
+        # The demo restaurant is set up already: no first-run list in the 30-second tour.
+        await conn.execute(
+            text("UPDATE tenants SET onboarding_dismissed_at = now() WHERE id = :t"), {"t": tenant}
+        )
     await owner.dispose()
     async with SessionLocal() as session, session.begin():
         await set_tenant(session, second)

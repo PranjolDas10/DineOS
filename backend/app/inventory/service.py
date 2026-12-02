@@ -267,26 +267,38 @@ async def record_counts(
     made: N minus what the server had on hand at T. A count already stored (same id) keeps the
     delta computed the first time, so a retry gets the same answer."""
     ids = [c["id"] for c in counts]
+    # Two people counting rice at once would both compute their delta from the same on-hand and
+    # double it. One count per ingredient at a time (sorted, so two batches can't deadlock): the
+    # second waits, then reads the first count's result, and on-hand ends at what it counted.
+    for ingredient_id in sorted({str(c["ingredient_id"]) for c in counts}):
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended('stock:' || :i, 0))"),
+            {"i": ingredient_id},
+        )
     known = set(await session.scalars(select(StockMovement.id).where(StockMovement.id.in_(ids))))
-    rows = []
-    for c in counts:
+    # In time order, each stored before the next is computed: two counts of one item in one
+    # batch (an offline phone flushing its queue) chain instead of both using the old on-hand.
+    for c in sorted(counts, key=lambda c: c["counted_at"]):
         if c["id"] in known:
             continue
+        known.add(c["id"])
         level = await stock_levels(session, [c["ingredient_id"]], at=c["counted_at"])
         if not level:
             raise Problem(422, "Unknown ingredient.")
-        rows.append(
-            {
-                "id": c["id"],
-                "ingredient_id": c["ingredient_id"],
-                "kind": "count_adjust",
-                "counted_qty": c["counted_qty"],
-                "delta": c["counted_qty"] - (level[0]["on_hand"] or 0),
-                "occurred_at": c["counted_at"],
-                "note": c.get("note"),
-            }
+        await _insert_movements(
+            session,
+            [
+                {
+                    "id": c["id"],
+                    "ingredient_id": c["ingredient_id"],
+                    "kind": "count_adjust",
+                    "counted_qty": c["counted_qty"],
+                    "delta": c["counted_qty"] - (level[0]["on_hand"] or 0),
+                    "occurred_at": c["counted_at"],
+                    "note": c.get("note"),
+                }
+            ],
         )
-    await _insert_movements(session, rows)
     stmt = select(StockMovement).where(StockMovement.id.in_(ids))
     stored = {m.id: m for m in await session.scalars(stmt)}
     if len(stored) != len(set(ids)):
@@ -463,3 +475,15 @@ async def check_stock(session: AsyncSession, payload: dict[str, Any]) -> None:
 def _qty(q: Decimal) -> str:
     """12000.000 -> 12000, 2.50 -> 2.5"""
     return f"{q.normalize():f}"
+
+
+async def counted_with_par(session: AsyncSession) -> bool:
+    """A first stock count is in, and at least one par level is set."""
+    return bool(
+        await session.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM stock_movements WHERE kind = 'count_adjust')"
+                " AND EXISTS (SELECT 1 FROM ingredients WHERE par_level IS NOT NULL)"
+            )
+        )
+    )

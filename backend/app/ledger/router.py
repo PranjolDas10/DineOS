@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import text
 
+from app import jobs
 from app.api import Problem
 from app.auth.service import Managers, TenantSession
 from app.ledger import service
@@ -56,6 +57,7 @@ class DayProfit(ProfitRow):
 
 
 class ProfitReport(BaseModel):
+    channels_missing_fee: list[str]
     labor_cents: int
     waste_cents: int
     sales_with_unknown_food_cost: int
@@ -74,16 +76,29 @@ async def list_fees(session: TenantSession) -> Any:
 
 @router.put("/channel-fees/{channel}", response_model=ChannelFee)
 async def set_fee(channel: Channel, body: ChannelFeeIn, session: TenantSession) -> Any:
-    """Applies to orders posted from now on; past postings keep the fee they were posted with."""
-    await session.execute(
+    """Also reposts this channel's past sales at the new fee, in the background (reversal +
+    new posting per sale; food cost stays what it was when sold). Saving the same values
+    again changes nothing and queues nothing."""
+    version = await session.scalar(
         text(
             "INSERT INTO channel_fees (channel, commission_bps, fixed_fee_cents)"
             " VALUES (:c, :b, :f) ON CONFLICT (tenant_id, channel)"
             " DO UPDATE SET commission_bps = excluded.commission_bps,"
-            " fixed_fee_cents = excluded.fixed_fee_cents, updated_at = now()"
+            " fixed_fee_cents = excluded.fixed_fee_cents, updated_at = now(),"
+            " version = channel_fees.version + 1"
+            " WHERE (channel_fees.commission_bps, channel_fees.fixed_fee_cents)"
+            " IS DISTINCT FROM (excluded.commission_bps, excluded.fixed_fee_cents)"
+            " RETURNING version"
         ),
         {"c": channel, "b": body.commission_bps, "f": body.fixed_fee_cents},
     )
+    if version is not None:
+        await jobs.enqueue(
+            session,
+            "repost_channel_fee",
+            {"channel": channel, "version": version},
+            dedupe_key=f"repost_channel_fee:{channel}:{version}",
+        )
     return {"channel": channel, **body.model_dump()}
 
 

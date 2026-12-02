@@ -5,8 +5,8 @@ import { revalidatePath } from "next/cache";
 import { api } from "@/lib/api";
 import { saveError, type SaveError } from "@/lib/inventory";
 
-/** Set what a channel charges per order: a share of the food total plus a flat fee. Applies to
- * sales recorded from now on; earlier sales keep the fee they were booked with. */
+/** Set what a channel charges per order: a share of the food total plus a flat fee. The API
+ * reposts that channel's past sales at the new fee in the background. */
 export async function saveFee(channel: string, commissionBps: number, fixedFeeCents: number): Promise<SaveError | null> {
   const { error, response } = await (await api()).PUT("/v1/channel-fees/{channel}", {
     params: { path: { channel } },

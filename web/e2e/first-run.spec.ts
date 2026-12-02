@@ -64,6 +64,21 @@ test.describe.serial("a new restaurant sets itself up from the web", () => {
     await page.context().close();
   });
 
+  test("Profit opens with a setup list that ticks itself", async () => {
+    await page.goto("/");
+    const list = page.getByRole("region", { name: "Set up your restaurant" });
+    await expect(list).toContainText("0 of 7 done");
+    await expect(list.getByRole("link", { name: /Check your restaurant's basics \(to do\)/ })).toHaveAttribute("aria-current", "step");
+    await expectAccessible(page);
+    // Saving the restaurant settings ticks step one.
+    await list.getByRole("link", { name: /basics/ }).click();
+    await page.getByRole("region", { name: "Restaurant settings" }).getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+    await page.goto("/");
+    await expect(list).toContainText("1 of 7 done");
+    await expect(list.getByRole("link", { name: /basics \(done\)/ })).toBeVisible();
+  });
+
   test("empty Menu costs offers to add a dish, and the dish gets its recipe and cost on one page", async () => {
     await page.goto("/menu");
     await expect(page.getByRole("heading", { name: "No dishes yet" })).toBeVisible();
@@ -293,7 +308,7 @@ test.describe.serial("a new restaurant sets itself up from the web", () => {
   test("channel fees: a commission and a flat fee per channel, for new sales", async () => {
     await page.goto("/settings/fees");
     await expect(page.getByRole("heading", { level: 1, name: "Channel fees" })).toBeVisible();
-    await expect(page.getByText("Changes apply to new sales.")).toBeVisible();
+    await expect(page.getByText("also updates past sales")).toBeVisible();
     await expectAccessible(page);
 
     const uber = page.getByRole("form", { name: "Uber Eats fees" });
@@ -328,5 +343,13 @@ test.describe.serial("a new restaurant sets itself up from the web", () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       });
     }
+  });
+
+  test("the setup list can be hidden for the whole restaurant", async () => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Hide this list" }).click();
+    await expect(page.getByRole("region", { name: "Set up your restaurant" })).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("region", { name: "Set up your restaurant" })).toHaveCount(0);
   });
 });

@@ -184,3 +184,11 @@ def _iso_date(value: str | None) -> date | None:
         return date.fromisoformat(value) if value else None
     except ValueError:
         return None  # unreadable date: leave it for the owner to fill in
+
+
+async def has_confirmed(session: AsyncSession) -> bool:
+    return bool(
+        await session.scalar(
+            text("SELECT EXISTS (SELECT 1 FROM receipts WHERE status = 'confirmed')")
+        )
+    )

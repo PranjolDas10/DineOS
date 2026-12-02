@@ -72,6 +72,7 @@ modules = [
     "app.inventory",
     "app.ledger",
     "app.menu",
+    "app.onboarding",
     "app.orders",
     "app.push",
     "app.receipts",

@@ -21,6 +21,7 @@ from app.inventory.router import router as inventory_router
 from app.ledger.router import router as ledger_router
 from app.menu.router import router as menu_router
 from app.observability import RequestContext, setup_logging, start_metrics_server
+from app.onboarding.router import router as onboarding_router
 from app.orders.customers_router import router as customers_router
 from app.orders.router import router as orders_router
 from app.push.router import router as push_router
@@ -53,6 +54,7 @@ app.add_middleware(RequestContext)
 app.add_middleware(BodyLimit)  # outermost: refuse before anything reads the body
 app.include_router(auth_router)
 app.include_router(restaurant_router)
+app.include_router(onboarding_router)
 app.include_router(inventory_router)
 app.include_router(menu_router)
 app.include_router(receipts_router)
