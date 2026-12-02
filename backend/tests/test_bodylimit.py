@@ -1,5 +1,7 @@
 """Request bodies are capped before anything reads them (webhooks hash the whole body)."""
 
+from collections.abc import AsyncIterator
+
 import pytest
 from httpx import AsyncClient
 
@@ -14,7 +16,7 @@ async def test_oversized_bodies_are_refused(client: AsyncClient) -> None:
     assert resp.status_code == 413
     assert resp.headers["content-type"] == "application/problem+json"
 
-    async def chunks():  # no Content-Length: counted while it streams
+    async def chunks() -> AsyncIterator[bytes]:  # no Content-Length: counted while it streams
         for _ in range(3):
             yield b"x" * (MAX_BODY_BYTES // 2)
 

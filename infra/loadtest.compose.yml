@@ -38,6 +38,8 @@ services:
     command: ["uvicorn", "loadtest.fake_uber:app", "--host", "0.0.0.0", "--port", "9000", "--log-level", "warning"]
     volumes:
       - ../backend/loadtest:/app/loadtest:ro
+    environment:
+      FAKE_UBER_REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/2
     depends_on:
       - redis
 
@@ -46,5 +48,6 @@ services:
     profiles: ["loadtest"]
     environment:
       LOADTEST_API_URL: http://api-lt:8000
+      LOADTEST_REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379
     volumes:
       - ../backend/loadtest:/app/loadtest:ro
