@@ -14,7 +14,7 @@ const USUAL = ["dine_in", "pickup", "ubereats", "doordash"];
 // Owner at night: what each delivery app takes from a sale. It sets how much profit each channel keeps.
 export default async function FeesPage() {
   const who = await me();
-  if (who.role === "staff") redirect("/");
+  if (who.role === "staff") redirect("/not-allowed");
   const client = await api();
   const [fees, report] = await Promise.all([
     client.GET("/v1/channel-fees").then(must),
