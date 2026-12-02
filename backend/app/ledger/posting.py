@@ -37,11 +37,15 @@ def sale_entries(
     order: Mapping[str, Any],
     commission_bps: int,
     portion_costs: Mapping[UUID, Decimal | None],
+    fixed_fee_cents: int = 0,
 ) -> tuple[list[Entry], bool]:
     """Entries for one order, and whether every item's food cost was known. Commission is
-    charged on food (subtotal), not on tax or tip. Unknown food cost is left out, never
-    guessed, and flagged so reports can say "food cost incomplete"."""
-    commission = _round(Decimal(order["subtotal_cents"]) * commission_bps / 10_000)
+    charged on food (subtotal), not on tax or tip, plus the channel's flat per-order fee.
+    Unknown food cost is left out, never guessed, and flagged so reports can say "food cost
+    incomplete"."""
+    commission = (
+        _round(Decimal(order["subtotal_cents"]) * commission_bps / 10_000) + fixed_fee_cents
+    )
     entries = [
         Entry("cash", order["total_cents"] - commission),
         Entry("platform_commission", commission),

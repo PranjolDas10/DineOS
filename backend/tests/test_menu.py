@@ -115,3 +115,86 @@ async def test_menu_item_links_recipe_portion(client: AsyncClient, tenant: dict[
     )
     assert no_recipe["recipe_id"] is None
     assert no_recipe["portion_qty"] == "1"
+
+
+async def test_preview_costs_a_recipe_as_typed_and_catches_loops(
+    client: AsyncClient, tenant: dict[str, str]
+) -> None:
+    flour = await post(client, "/v1/ingredients", {"name": "Flour", "base_unit": "g"}, tenant)
+    salt = await post(client, "/v1/ingredients", {"name": "Salt", "base_unit": "g"}, tenant)
+    # 10 kg of flour for $20: 0.2 c/g. Salt has no price.
+    price = {"pack_qty": 10000, "pack_price_cents": 2000}
+    await post(client, f"/v1/ingredients/{flour['id']}/prices", price, tenant)
+    dough = await post(
+        client, "/v1/recipes", {"name": "Dough", "yield_qty": 1000, "yield_unit": "g"}, tenant
+    )
+    url = "/v1/recipes/preview-cost"
+
+    # A new recipe: 500 g flour in a 1000 g batch costs $1.00, 0.1 c per g.
+    body: dict[str, Any] = {
+        "yield_qty": 1000,
+        "lines": [{"ingredient_id": flour["id"], "qty": 500}],
+    }
+    out = (await client.post(url, json=body, headers=tenant)).json()
+    assert out == {
+        "total_cents": 100,
+        "per_unit_cents": "0.1000",
+        "unpriced_ingredient_ids": [],
+        "line_costs": [100],
+    }
+
+    # Unknown stays null, never 0, and the priced line still shows its cost.
+    body["lines"].append({"ingredient_id": salt["id"], "qty": 5})
+    out = (await client.post(url, json=body, headers=tenant)).json()
+    assert out["total_cents"] is None and out["unpriced_ingredient_ids"] == [salt["id"]]
+    assert out["line_costs"] == [100, None]
+
+    # A sub-recipe line costs through the sub-recipe's saved lines (100 g dough = 10 c).
+    saved = {"lines": [{"ingredient_id": flour["id"], "qty": 500}]}
+    put = await client.put(
+        f"/v1/recipes/{dough['id']}/lines", json=saved, headers={**tenant, "If-Match": '"1"'}
+    )
+    assert put.status_code == 200
+    plate = {"yield_qty": 1, "lines": [{"sub_recipe_id": dough["id"], "qty": 100}]}
+    assert (await client.post(url, json=plate, headers=tenant)).json()["total_cents"] == 10
+
+    # Editing Dough to use a recipe that uses Dough is a loop: refused like the DB trigger.
+    pie = await post(
+        client, "/v1/recipes", {"name": "Pie", "yield_qty": 1, "yield_unit": "each"}, tenant
+    )
+    uses_dough = {"lines": [{"sub_recipe_id": dough["id"], "qty": 100}]}
+    put = await client.put(
+        f"/v1/recipes/{pie['id']}/lines", json=uses_dough, headers={**tenant, "If-Match": '"1"'}
+    )
+    assert put.status_code == 200
+    loop = {
+        "recipe_id": dough["id"],
+        "yield_qty": 1000,
+        "lines": [{"sub_recipe_id": pie["id"], "qty": 1}],
+    }
+    resp = await client.post(url, json=loop, headers=tenant)
+    assert resp.status_code == 409 and "can't use itself" in resp.json()["detail"]
+    alone = {**loop, "lines": [{"sub_recipe_id": dough["id"], "qty": 1}]}
+    assert (await client.post(url, json=alone, headers=tenant)).status_code == 409
+
+    both = {
+        "yield_qty": 1,
+        "lines": [{"ingredient_id": flour["id"], "sub_recipe_id": dough["id"], "qty": 1}],
+    }
+    assert (await client.post(url, json=both, headers=tenant)).status_code == 422
+
+
+async def test_dish_category_is_saved_cleared_and_reported(
+    client: AsyncClient, tenant: dict[str, str]
+) -> None:
+    body = {"name": "Lassi", "price_cents": 450, "category": "  Drinks "}
+    dish = await post(client, "/v1/menu-items", body, tenant)
+    assert dish["category"] == "Drinks"
+    report = (await client.get("/v1/reports/food-cost", headers=tenant)).json()
+    assert report["items"][0]["category"] == "Drinks"
+    resp = await client.patch(
+        f"/v1/menu-items/{dish['id']}",
+        json={"category": None},
+        headers={**tenant, "If-Match": '"1"'},
+    )
+    assert resp.json()["category"] is None
