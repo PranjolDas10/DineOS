@@ -21,11 +21,14 @@ import hmac
 import json
 import logging
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+import httpx
+import jwt
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import jobs
@@ -223,13 +226,27 @@ async def receive_doordash(body: bytes, authorization: str | None) -> None:
 
 
 PROVIDERS = (SOURCE, doordash.SOURCE, pickup.SOURCE)
-COLUMNS = "id, provider, external_store_id, auto_accept, secret, created_at"
+COLUMNS = "id, provider, external_store_id, auto_accept, status, expires_at, secret, created_at"
+# A claim nobody proved within this time is dropped from the list and can be made again.
+PENDING_TTL = timedelta(days=3)
+_LIVE = "(status = 'verified' OR expires_at > now())"
 
 
 async def list_integrations(session: AsyncSession) -> list[dict[str, Any]]:
     """The signing secret is never listed: it is shown once, when made (connect, rotate)."""
-    rows = await session.execute(text(f"SELECT {COLUMNS} FROM integrations ORDER BY id"))
+    rows = await session.execute(
+        text(f"SELECT {COLUMNS} FROM integrations WHERE {_LIVE} ORDER BY id")
+    )
     return [{**r._mapping, "secret": None} for r in rows]
+
+
+async def _verified_owner(session: AsyncSession, provider: str, store_id: str) -> UUID | None:
+    """The restaurant that proved it owns this store, across tenants (SECURITY DEFINER)."""
+    owner: UUID | None = await session.scalar(
+        text("SELECT tenant_id FROM integration_for_store(:p, :s)"),
+        {"p": provider, "s": store_id},
+    )
+    return owner
 
 
 async def connect(
@@ -241,22 +258,52 @@ async def connect(
 ) -> dict[str, Any]:
     """Idempotent: connecting the same store again returns the existing connection, without
     its secret (shown when it was made; rotating gives a new one).
-    Pickup has no platform store: it is keyed by the restaurant and gets a signing secret."""
+    Pickup has no platform store: it is keyed by the restaurant and gets a signing secret, so
+    it is verified at once. A DoorDash store is only a pending claim: it receives no orders
+    until an operator confirms it with DoorDash (python -m app.integrations.cli verify).
+    Uber Eats stores are connected through Uber's sign-in instead (start_uber_connect)."""
     if provider not in PROVIDERS:
         raise Problem(422, f"Unknown provider; supported: {', '.join(PROVIDERS)}.")
-    secret = None
+    if provider == SOURCE:
+        raise Problem(
+            422, "Connect Uber Eats by signing in to Uber, so Uber confirms the store is yours."
+        )
+    secret, status, expires_at = None, "verified", None
     if provider == pickup.SOURCE:
         external_store_id, secret = str(tenant_id), secrets.token_urlsafe(32)
     elif not external_store_id:
         raise Problem(422, "external_store_id is required for this provider.")
+    else:
+        owner = await _verified_owner(session, provider, external_store_id)
+        if owner is not None and owner != tenant_id:
+            raise Problem(409, "This store is already connected to another restaurant.")
+        if owner is None:
+            status, expires_at = "pending", datetime.now(UTC) + PENDING_TTL
+    # An expired claim of ours is gone: claiming again starts a fresh one.
+    await session.execute(
+        text(
+            "DELETE FROM integrations WHERE provider = :p AND external_store_id = :s"
+            f" AND NOT {_LIVE}"
+        ),
+        {"p": provider, "s": external_store_id},
+    )
     row = (
         await session.execute(
             text(
-                "INSERT INTO integrations (provider, external_store_id, auto_accept, secret)"
-                " VALUES (:p, :s, :a, :k) ON CONFLICT (provider, external_store_id) DO NOTHING"
+                "INSERT INTO integrations"
+                " (provider, external_store_id, auto_accept, secret, status, expires_at)"
+                " VALUES (:p, :s, :a, :k, :st, :e)"
+                " ON CONFLICT (tenant_id, provider, external_store_id) DO NOTHING"
                 f" RETURNING {COLUMNS}"
             ),
-            {"p": provider, "s": external_store_id, "a": auto_accept, "k": secret},
+            {
+                "p": provider,
+                "s": external_store_id,
+                "a": auto_accept,
+                "k": secret,
+                "st": status,
+                "e": expires_at,
+            },
         )
     ).one_or_none()
     if row is not None:
@@ -268,10 +315,95 @@ async def connect(
             ),
             {"p": provider, "s": external_store_id},
         )
-    ).one_or_none()
-    if row is None:  # the store exists but RLS hides it: another restaurant owns it
-        raise Problem(409, "This store is already connected to another restaurant.")
+    ).one()
     return {**row._mapping, "secret": None}
+
+
+async def claim_verified(session: AsyncSession, provider: str, store_id: str) -> bool:
+    """Record that this restaurant proved it controls the store (platform sign-in or an
+    operator check). Replaces our own pending claim; other restaurants' pending claims stay
+    pending and route nothing. False if another restaurant already proved ownership first."""
+    try:
+        async with session.begin_nested():  # a lost race rolls back only this claim
+            await session.execute(
+                text(
+                    "INSERT INTO integrations (provider, external_store_id, status)"
+                    " VALUES (:p, :s, 'verified')"
+                    " ON CONFLICT (tenant_id, provider, external_store_id)"
+                    " DO UPDATE SET status = 'verified', expires_at = NULL,"
+                    " version = integrations.version + 1, updated_at = now()"
+                ),
+                {"p": provider, "s": store_id},
+            )
+    except IntegrityError:  # integrations_verified_store: someone else's verified claim
+        return False
+    return True
+
+
+# --- Uber Eats sign-in (store provisioning) ---
+
+_OAUTH_AUDIENCE = "dineos:uber-eats-connect"
+_OAUTH_TTL = timedelta(minutes=10)
+
+
+def uber_redirect_uri() -> str:
+    """Uber sends the merchant back to the dashboard (not the API), so the browser's own
+    session completes the connection: a link started by someone else can't attach stores to
+    the wrong restaurant (OAuth login CSRF). Register this exact URL in the Uber app."""
+    return f"{settings.web_url.rstrip('/')}/settings/integrations/uber-callback"
+
+
+def start_uber_connect(tenant_id: UUID, user_id: UUID) -> str:
+    """The Uber sign-in URL. `state` is signed and names who started it and where."""
+    if not (settings.uber_eats_client_id and settings.uber_eats_client_secret):
+        raise Problem(503, "Uber Eats is not configured on this server.")
+    now = datetime.now(UTC)
+    state = jwt.encode(
+        {
+            "aud": _OAUTH_AUDIENCE,
+            "tid": str(tenant_id),
+            "sub": str(user_id),
+            "iat": now,
+            "exp": now + _OAUTH_TTL,
+        },
+        settings.jwt_secret,
+        "HS256",
+    )
+    return uber_eats.authorize_url(state, uber_redirect_uri())
+
+
+async def complete_uber_connect(
+    session: AsyncSession, tenant_id: UUID, user_id: UUID, code: str, state: str
+) -> dict[str, list[str]]:
+    """Uber sent the merchant back with a code. Exchange it, list the stores that merchant can
+    manage, claim each one no other restaurant has proven, and activate our app for it.
+    Every claimed store is activated before the transaction commits; if Uber fails midway,
+    nothing is saved and the owner starts again (a code works once)."""
+    try:
+        claims = jwt.decode(
+            state, settings.jwt_secret, algorithms=["HS256"], audience=_OAUTH_AUDIENCE
+        )
+    except jwt.InvalidTokenError:
+        raise Problem(400, "This Uber sign-in link expired. Start again.") from None
+    if (claims.get("tid"), claims.get("sub")) != (str(tenant_id), str(user_id)):
+        raise Problem(403, "This Uber sign-in was started by someone else. Start again.")
+    try:
+        token = await uber_eats.exchange_code(code, uber_redirect_uri())
+        stores = await uber_eats.merchant_stores(token)
+    except httpx.HTTPError:
+        raise Problem(502, "Uber didn't confirm the sign-in. Try again.") from None
+    connected, taken = [], []
+    for store_id in stores:
+        if await claim_verified(session, SOURCE, store_id):
+            connected.append(store_id)
+        else:
+            taken.append(store_id)
+    try:
+        for store_id in connected:
+            await uber_eats.activate_store(token, store_id, f"{tenant_id}:{store_id}")
+    except httpx.HTTPError:
+        raise Problem(502, "Uber didn't activate the store. Try again.") from None
+    return {"connected": connected, "taken": taken}
 
 
 async def update_auto_accept(

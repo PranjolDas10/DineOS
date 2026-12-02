@@ -268,13 +268,17 @@ async def setup_tenants(client: httpx.AsyncClient, args: argparse.Namespace) -> 
         me = (await client.get("/v1/auth/me", headers=auth)).json()
         pickup = await client.post("/v1/integrations", json={"provider": "pickup"}, headers=auth)
         store_id = str(uuid.uuid4())
-        uber = await client.post(
-            "/v1/integrations",
-            json={"provider": "uber_eats", "external_store_id": store_id, "auto_accept": True},
-            headers=auth,
-        )
         pickup.raise_for_status()
-        uber.raise_for_status()
+        # An Uber store is proven through Uber's sign-in, which the fake can't play: insert
+        # the verified claim directly, as the sign-in would (owner role, like the operator CLI).
+        db = await asyncpg.connect(DB_URL)
+        await db.execute(
+            "INSERT INTO integrations (tenant_id, provider, external_store_id, auto_accept)"
+            " VALUES ($1, 'uber_eats', $2, true)",
+            uuid.UUID(me["tenant_id"]),
+            store_id,
+        )
+        await db.close()
         tenants.append(Tenant(me["tenant_id"], pickup.json()["secret"], store_id))
     return tenants
 

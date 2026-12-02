@@ -4,8 +4,10 @@ import hashlib
 import hmac
 import json
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 from uuid import UUID
 
+import httpx
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
@@ -14,7 +16,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app import jobs
 from app.config import MigrationSettings, settings
 from app.db import SessionLocal, set_tenant
-from app.integrations import service, uber_eats
+from app.integrations import cli, service, uber_eats
 from app.orders import service as orders
 from tests.conftest import MakeTenant, auth_headers
 
@@ -102,14 +104,33 @@ def webhook(
 
 
 class FakeUber:
-    """Stands in for Uber: holds each order's current state and records accepts."""
+    """Stands in for Uber: holds each order's current state and records accepts, and plays
+    the store sign-in (each code belongs to a merchant user who manages some stores)."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.orders: dict[str, dict[str, Any]] = {}
         self.accepted: list[str] = []
+        self.merchants: dict[str, list[str]] = {}  # code -> store ids that user manages
+        self.activated: list[str] = []
+        monkeypatch.setattr(settings, "uber_eats_client_id", "test-client")
         monkeypatch.setattr(settings, "uber_eats_client_secret", SECRET)
         monkeypatch.setattr(uber_eats, "get_order", self.get_order)
         monkeypatch.setattr(uber_eats, "accept_order", self.accept_order)
+        monkeypatch.setattr(uber_eats, "exchange_code", self.exchange_code)
+        monkeypatch.setattr(uber_eats, "merchant_stores", self.merchant_stores)
+        monkeypatch.setattr(uber_eats, "activate_store", self.activate_store)
+
+    async def exchange_code(self, code: str, redirect_uri: str) -> str:
+        assert redirect_uri.endswith("/settings/integrations/uber-callback")
+        if code not in self.merchants:
+            raise httpx.HTTPStatusError("bad code", request=REQ, response=httpx.Response(400))
+        return f"token-for-{code}"
+
+    async def merchant_stores(self, token: str) -> list[str]:
+        return self.merchants[token.removeprefix("token-for-")]
+
+    async def activate_store(self, token: str, store_id: str, partner_store_id: str) -> None:
+        self.activated.append(store_id)
 
     async def get_order(self, order_id: str) -> dict[str, Any]:
         return self.orders[order_id]
@@ -124,15 +145,30 @@ def uber(monkeypatch: pytest.MonkeyPatch) -> FakeUber:
     return FakeUber(monkeypatch)
 
 
-@pytest.fixture
-async def store(client: AsyncClient, make_tenant: MakeTenant) -> UUID:
-    tenant_id = await make_tenant()
-    resp = await client.post(
-        "/v1/integrations",
-        json={"provider": "uber_eats", "external_store_id": "store-1"},
-        headers=auth_headers(tenant_id),
+REQ = httpx.Request("POST", "https://auth.uber.example/token")
+
+
+async def sign_in_to_uber(
+    client: AsyncClient, uber: FakeUber, headers: dict[str, str], stores: list[str]
+) -> httpx.Response:
+    """The whole store sign-in: authorize, the merchant signs in at Uber, complete."""
+    start = await client.post("/v1/integrations/uber-eats/authorize", headers=headers)
+    assert start.status_code == 200, start.text
+    state = parse_qs(urlparse(start.json()["authorize_url"]).query)["state"][0]
+    code = f"code-{len(uber.merchants)}"
+    uber.merchants[code] = stores
+    return await client.post(
+        "/v1/integrations/uber-eats/complete",
+        json={"code": code, "state": state},
+        headers=headers,
     )
-    assert resp.status_code == 201, resp.text
+
+
+@pytest.fixture
+async def store(client: AsyncClient, uber: FakeUber, make_tenant: MakeTenant) -> UUID:
+    tenant_id = await make_tenant()
+    resp = await sign_in_to_uber(client, uber, auth_headers(tenant_id), ["store-1"])
+    assert resp.json() == {"connected": ["store-1"], "taken": []}, resp.text
     return tenant_id
 
 
@@ -234,18 +270,87 @@ async def test_unknown_store_and_other_events_are_acknowledged_and_ignored(
     assert await tenant_rows(store, "SELECT 1 FROM webhook_deliveries") == []
 
 
-async def test_a_store_belongs_to_one_restaurant(
-    client: AsyncClient, make_tenant: MakeTenant, store: UUID
+async def test_typing_a_store_id_proves_nothing(
+    client: AsyncClient, uber: FakeUber, make_tenant: MakeTenant
 ) -> None:
-    again = await client.post(
-        "/v1/integrations",
-        json={"provider": "uber_eats", "external_store_id": "store-1"},
-        headers=auth_headers(store),
-    )
-    assert again.status_code == 201  # idempotent for its owner
-    other = await client.post(
+    """The squatting attack: claiming someone else's Uber store by its id is refused."""
+    resp = await client.post(
         "/v1/integrations",
         json={"provider": "uber_eats", "external_store_id": "store-1"},
         headers=auth_headers(await make_tenant()),
     )
-    assert other.status_code == 409
+    assert resp.status_code == 422
+
+
+async def test_uber_sign_in_claims_only_the_stores_that_merchant_manages(
+    client: AsyncClient, uber: FakeUber, make_tenant: MakeTenant, store: UUID
+) -> None:
+    other = auth_headers(await make_tenant())
+    # store-1 was proven first by `store`; store-2 is new.
+    resp = await sign_in_to_uber(client, uber, other, ["store-1", "store-2"])
+    assert resp.json() == {"connected": ["store-2"], "taken": ["store-1"]}
+    assert uber.activated == ["store-1", "store-2"]  # each activated once, by its owner
+    listed = (await client.get("/v1/integrations", headers=other)).json()["items"]
+    assert [(i["external_store_id"], i["status"]) for i in listed] == [("store-2", "verified")]
+    again = await sign_in_to_uber(client, uber, other, ["store-2"])  # idempotent
+    assert again.json() == {"connected": ["store-2"], "taken": []}
+
+
+async def test_sign_in_must_finish_where_it_started(
+    client: AsyncClient, uber: FakeUber, make_tenant: MakeTenant
+) -> None:
+    """OAuth login CSRF: a state from someone else's session (or a forged one) is refused."""
+    mine, theirs = auth_headers(await make_tenant()), auth_headers(await make_tenant())
+    start = await client.post("/v1/integrations/uber-eats/authorize", headers=theirs)
+    state = parse_qs(urlparse(start.json()["authorize_url"]).query)["state"][0]
+    uber.merchants["victim-code"] = ["victim-store"]
+    complete = "/v1/integrations/uber-eats/complete"
+    body = {"code": "victim-code", "state": state}
+    assert (await client.post(complete, json=body, headers=mine)).status_code == 403
+    body["state"] = state[:-2] + "xx"
+    assert (await client.post(complete, json=body, headers=theirs)).status_code == 400
+    # A code Uber rejects saves nothing.
+    body = {"code": "unknown", "state": state}
+    assert (await client.post(complete, json=body, headers=theirs)).status_code == 502
+    assert (await client.get("/v1/integrations", headers=theirs)).json()["items"] == []
+
+
+async def test_pending_doordash_claim_routes_nothing_and_blocks_no_one(
+    client: AsyncClient, make_tenant: MakeTenant
+) -> None:
+    squatter, owner = await make_tenant(), await make_tenant()
+    body = {"provider": "doordash", "external_store_id": "dd-9"}
+    first = await client.post("/v1/integrations", json=body, headers=auth_headers(squatter))
+    assert first.status_code == 201 and first.json()["status"] == "pending"
+    assert first.json()["expires_at"] is not None
+    mine = await client.post("/v1/integrations", json=body, headers=auth_headers(owner))
+    assert mine.status_code == 201 and mine.json()["status"] == "pending"  # not blocked
+    async with SessionLocal() as session, session.begin():
+        assert await service._verified_owner(session, "doordash", "dd-9") is None  # no routing
+    # The operator confirms the real owner; the squatter's claim stays pending, routes nothing.
+    assert await cli.verify(UUID(mine.json()["id"])) == "Verified store dd-9."
+    assert await cli.verify(UUID(first.json()["id"])) == (
+        "Another restaurant already has this store verified; nothing changed."
+    )
+    async with SessionLocal() as session, session.begin():
+        assert await service._verified_owner(session, "doordash", "dd-9") == owner
+    again = await client.post("/v1/integrations", json=body, headers=auth_headers(squatter))
+    assert again.status_code == 409
+
+
+async def test_an_expired_pending_claim_disappears(
+    client: AsyncClient, make_tenant: MakeTenant
+) -> None:
+    headers = auth_headers(await make_tenant())
+    body = {"provider": "doordash", "external_store_id": "dd-old"}
+    claim = (await client.post("/v1/integrations", json=body, headers=headers)).json()
+    owner = create_async_engine(MigrationSettings().migration_database_url)
+    async with owner.begin() as conn:
+        await conn.execute(
+            text("UPDATE integrations SET expires_at = now() - interval '1 minute' WHERE id = :i"),
+            {"i": claim["id"]},
+        )
+    await owner.dispose()
+    assert (await client.get("/v1/integrations", headers=headers)).json()["items"] == []
+    fresh = await client.post("/v1/integrations", json=body, headers=headers)
+    assert fresh.status_code == 201 and fresh.json()["id"] != claim["id"]

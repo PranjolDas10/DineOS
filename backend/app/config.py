@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     uber_eats_client_secret: str | None = None
     uber_eats_api_url: str = "https://api.uber.com"
     uber_eats_auth_url: str = "https://auth.uber.com/oauth/v2/token"
+    # Where the restaurant signs in to Uber to prove it controls a store (OAuth authorize).
+    uber_eats_authorize_url: str = "https://auth.uber.com/oauth/v2/authorize"
     # DoorDash Marketplace: the Authorization header value entered for our webhook in the
     # DoorDash portal. Unset = DoorDash off (webhooks answer 503).
     doordash_webhook_secret: str | None = None

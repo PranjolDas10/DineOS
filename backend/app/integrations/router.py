@@ -26,6 +26,10 @@ class IntegrationOut(BaseModel):
     provider: str
     external_store_id: str
     auto_accept: bool
+    # pending: claimed but not proven, receives no orders, gone at expires_at. verified: the
+    # platform (or an operator, for DoorDash) confirmed this restaurant controls the store.
+    status: Literal["pending", "verified"]
+    expires_at: datetime | None
     # Pickup only, and only in the response that made it (connect, rotate-secret): the HMAC
     # key the restaurant's own system signs its webhooks with. Never listed.
     secret: str | None
@@ -65,6 +69,46 @@ async def list_integrations(session: TenantSession) -> Any:
 async def connect_integration(body: IntegrationIn, claims: Claims, session: TenantSession) -> Any:
     return await service.connect(
         session, UUID(claims["tid"]), body.provider, body.external_store_id, body.auto_accept
+    )
+
+
+class UberConnectStart(BaseModel):
+    # Send the browser here. Uber returns it to WEB_URL/settings/integrations/uber-callback.
+    authorize_url: str
+
+
+class UberConnectIn(BaseModel):
+    code: str = Field(min_length=1, max_length=2000)
+    state: str = Field(min_length=1, max_length=2000)
+
+
+class UberConnectResult(BaseModel):
+    connected: list[str]  # store ids now verified for this restaurant (and activated at Uber)
+    taken: list[str]  # stores this Uber account manages that another restaurant already proved
+
+
+@router.post(
+    "/v1/integrations/uber-eats/authorize",
+    response_model=UberConnectStart,
+    dependencies=[Managers],
+)
+async def start_uber_connect(claims: Claims) -> Any:
+    """Step 1 of connecting Uber Eats: the restaurant signs in to Uber, which is how we know
+    they control the stores (typing a store id proves nothing)."""
+    url = service.start_uber_connect(UUID(claims["tid"]), UUID(claims["sub"]))
+    return {"authorize_url": url}
+
+
+@router.post(
+    "/v1/integrations/uber-eats/complete",
+    response_model=UberConnectResult,
+    dependencies=[Managers],
+)
+async def complete_uber_connect(body: UberConnectIn, claims: Claims, session: TenantSession) -> Any:
+    """Step 2, called by the dashboard with what Uber sent back. Must be the same signed-in
+    person and restaurant that started step 1."""
+    return await service.complete_uber_connect(
+        session, UUID(claims["tid"]), UUID(claims["sub"]), body.code, body.state
     )
 
 

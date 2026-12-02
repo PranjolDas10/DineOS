@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import MigrationSettings, settings
 from app.db import SessionLocal, set_tenant
+from app.integrations import cli
 from app.orders import service, tasks
 from tests.conftest import MakeTenant, auth_headers
 
@@ -296,21 +297,21 @@ async def test_auto_accept_toggles_and_rotate_is_pickup_only(
 ) -> None:
     tenant, other = await make_tenant(), await make_tenant()
     owner = auth_headers(tenant)
-    uber = (
+    store = (
         await client.post(
             "/v1/integrations",
-            json={"provider": "uber_eats", "external_store_id": f"store-{tenant}"},
+            json={"provider": "doordash", "external_store_id": f"store-{tenant}"},
             headers=owner,
         )
     ).json()
-    assert uber["auto_accept"] is True and uber["secret"] is None
+    assert store["auto_accept"] is True and store["secret"] is None and store["status"] == "pending"
     off = await client.patch(
-        f"/v1/integrations/{uber['id']}", json={"auto_accept": False}, headers=owner
+        f"/v1/integrations/{store['id']}", json={"auto_accept": False}, headers=owner
     )
     assert off.status_code == 200 and off.json()["auto_accept"] is False
     listed = (await client.get("/v1/integrations", headers=owner)).json()["items"]
     assert listed[0]["auto_accept"] is False
-    path = f"/v1/integrations/{uber['id']}"
+    path = f"/v1/integrations/{store['id']}"
     assert (
         await client.patch(path, json={"auto_accept": True}, headers=auth_headers(other))
     ).status_code == 404
@@ -356,6 +357,9 @@ async def test_doordash_webhook_behind_its_flag(
         headers=auth_headers(tenant),
     )
     assert connected.status_code == 201, connected.text
+    # A pending claim routes nothing (DoorDash is told the order failed) until verified.
+    assert (await client.post(url, content=doordash_order(), headers=auth)).status_code == 404
+    await cli.verify(UUID(connected.json()["id"]))
     for _ in range(2):  # DoorDash retries up to 3 times: the second is a duplicate
         assert (await client.post(url, content=doordash_order(), headers=auth)).status_code == 200
     assert await scalar("SELECT count(*) FROM order_events WHERE tenant_id = :t", t=tenant) == 1

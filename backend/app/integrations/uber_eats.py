@@ -90,3 +90,75 @@ async def accept_order(order_id: str) -> None:
     await _request(
         "POST", f"/v1/eats/orders/{order_id}/accept_pos_order", json={"reason": "accepted"}
     )
+
+
+# --- Store provisioning: proving the restaurant controls the store ---
+# From developer.uber.com (Authentication guide, Integration activation flows, GET /v1/eats/stores):
+# the merchant signs in to Uber (authorization code, scope eats.pos_provisioning); with their
+# token, GET /v1/eats/stores lists "all stores authorized to that user", and
+# POST /v1/eats/stores/{store_id}/pos_data activates our app for a store, after which Uber sends
+# its webhooks to us. Sandbox-verify before go-live: the pos_data body (the guide names the
+# fields but gives no example) and whether a store manager (not only an owner) can activate.
+
+PROVISIONING_SCOPE = "eats.pos_provisioning"
+
+
+def authorize_url(state: str, redirect_uri: str) -> str:
+    client_id, _ = _credentials()
+    query = httpx.QueryParams(
+        client_id=client_id,
+        response_type="code",
+        redirect_uri=redirect_uri,
+        scope=PROVISIONING_SCOPE,
+        state=state,
+    )
+    return f"{settings.uber_eats_authorize_url}?{query}"
+
+
+async def exchange_code(code: str, redirect_uri: str) -> str:
+    """The merchant user's access token for this one connection. Never stored."""
+    client_id, secret = _credentials()
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        resp = await client.post(
+            settings.uber_eats_auth_url,
+            data={
+                "client_id": client_id,
+                "client_secret": secret,
+                "grant_type": "authorization_code",
+                "redirect_uri": redirect_uri,
+                "code": code,
+            },
+        )
+    resp.raise_for_status()
+    token: str = resp.json()["access_token"]
+    return token
+
+
+async def merchant_stores(user_token: str) -> list[str]:
+    """Ids of every store the signed-in merchant user can manage (all pages)."""
+    stores: list[str] = []
+    params: dict[str, str] = {}
+    async with httpx.AsyncClient(base_url=settings.uber_eats_api_url, timeout=TIMEOUT) as client:
+        while True:
+            resp = await client.get(
+                "/v1/eats/stores",
+                params=params,
+                headers={"Authorization": f"Bearer {user_token}"},
+            )
+            resp.raise_for_status()
+            body = resp.json()
+            stores += [s["store_id"] for s in body.get("stores") or []]
+            if not body.get("next_key"):
+                return stores
+            params = {"start_key": body["next_key"]}
+
+
+async def activate_store(user_token: str, store_id: str, partner_store_id: str) -> None:
+    """Turns on our app for the store: from now on Uber sends us its order webhooks."""
+    async with httpx.AsyncClient(base_url=settings.uber_eats_api_url, timeout=TIMEOUT) as client:
+        resp = await client.post(
+            f"/v1/eats/stores/{store_id}/pos_data",
+            json={"partner_store_id": partner_store_id, "pos_integration_enabled": True},
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+    resp.raise_for_status()

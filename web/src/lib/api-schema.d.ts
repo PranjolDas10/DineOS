@@ -1275,6 +1275,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/integrations/uber-eats/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Uber Connect
+         * @description Step 1 of connecting Uber Eats: the restaurant signs in to Uber, which is how we know
+         *     they control the stores (typing a store id proves nothing).
+         */
+        post: operations["start_uber_connect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/integrations/uber-eats/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Uber Connect
+         * @description Step 2, called by the dashboard with what Uber sent back. Must be the same signed-in
+         *     person and restaurant that started step 1.
+         */
+        post: operations["complete_uber_connect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/integrations/{integration_id}": {
         parameters: {
             query?: never;
@@ -2029,6 +2071,13 @@ export interface components {
             external_store_id: string;
             /** Auto Accept */
             auto_accept: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "verified";
+            /** Expires At */
+            expires_at: string | null;
             /** Secret */
             secret: string | null;
             /**
@@ -3323,6 +3372,25 @@ export interface components {
             token_type: string;
             /** Expires In */
             expires_in: number;
+        };
+        /** UberConnectIn */
+        UberConnectIn: {
+            /** Code */
+            code: string;
+            /** State */
+            state: string;
+        };
+        /** UberConnectResult */
+        UberConnectResult: {
+            /** Connected */
+            connected: string[];
+            /** Taken */
+            taken: string[];
+        };
+        /** UberConnectStart */
+        UberConnectStart: {
+            /** Authorize Url */
+            authorize_url: string;
         };
         /** UnmatchedItem */
         UnmatchedItem: {
@@ -6224,6 +6292,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IntegrationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_uber_connect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UberConnectStart"];
+                };
+            };
+        };
+    };
+    complete_uber_connect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UberConnectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UberConnectResult"];
                 };
             };
             /** @description Validation Error */

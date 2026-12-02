@@ -4620,6 +4620,80 @@
         ]
       }
     },
+    "/v1/integrations/uber-eats/authorize": {
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Start Uber Connect",
+        "description": "Step 1 of connecting Uber Eats: the restaurant signs in to Uber, which is how we know\nthey control the stores (typing a store id proves nothing).",
+        "operationId": "start_uber_connect",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UberConnectStart"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/integrations/uber-eats/complete": {
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Complete Uber Connect",
+        "description": "Step 2, called by the dashboard with what Uber sent back. Must be the same signed-in\nperson and restaurant that started step 1.",
+        "operationId": "complete_uber_connect",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UberConnectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UberConnectResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/integrations/{integration_id}": {
       "patch": {
         "tags": [
@@ -6679,6 +6753,26 @@
             "type": "boolean",
             "title": "Auto Accept"
           },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "verified"
+            ],
+            "title": "Status"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
           "secret": {
             "anyOf": [
               {
@@ -6702,6 +6796,8 @@
           "provider",
           "external_store_id",
           "auto_accept",
+          "status",
+          "expires_at",
           "secret",
           "created_at"
         ],
@@ -10354,6 +10450,65 @@
           "expires_in"
         ],
         "title": "TokenPair"
+      },
+      "UberConnectIn": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Code"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "state"
+        ],
+        "title": "UberConnectIn"
+      },
+      "UberConnectResult": {
+        "properties": {
+          "connected": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Connected"
+          },
+          "taken": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Taken"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connected",
+          "taken"
+        ],
+        "title": "UberConnectResult"
+      },
+      "UberConnectStart": {
+        "properties": {
+          "authorize_url": {
+            "type": "string",
+            "title": "Authorize Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "authorize_url"
+        ],
+        "title": "UberConnectStart"
       },
       "UnmatchedItem": {
         "properties": {

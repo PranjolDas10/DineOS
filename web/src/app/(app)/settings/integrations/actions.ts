@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 
 import { api } from "@/lib/api";
 
@@ -15,18 +16,13 @@ async function problem(response: Response, fallback: string) {
 // Every action calls api(), which re-checks the session: a Server Action is a public endpoint.
 // The API refuses staff, so a forged call from a staff session fails there too.
 
-export async function connectUberEats(_: ConnectResult, form: FormData): Promise<ConnectResult> {
+/** Step 1 of connecting Uber Eats: off to Uber's sign-in. Uber sends the browser back to
+ * ./uber-callback, which finishes it. Signing in to Uber is the proof the stores are yours. */
+export async function startUberConnect(): Promise<ConnectResult> {
   const client = await api();
-  const { response } = await client.POST("/v1/integrations", {
-    body: {
-      provider: "uber_eats",
-      external_store_id: String(form.get("store_id") ?? "").trim(),
-      auto_accept: form.get("auto_accept") === "on",
-    },
-  });
-  if (!response.ok) return { error: await problem(response, "Couldn't connect the store. Try again.") };
-  revalidatePath("/settings/integrations");
-  return { ok: true };
+  const { data, response } = await client.POST("/v1/integrations/uber-eats/authorize");
+  if (!data) return { error: await problem(response, "Couldn't reach Uber. Try again.") };
+  redirect(data.authorize_url);
 }
 
 export async function setAutoAccept(id: string, autoAccept: boolean): Promise<string | null> {
