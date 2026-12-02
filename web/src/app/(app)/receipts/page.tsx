@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight, CircleAlert, CircleCheck, LoaderCircle, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleAlert, CircleCheck, LoaderCircle, RotateCw, TriangleAlert } from "lucide-react";
 
 import { api, must } from "@/lib/api";
 import { money } from "@/lib/format";
+
+import { retryReceipt } from "./actions";
 
 export const metadata: Metadata = { title: "Receipts" };
 
@@ -51,6 +53,9 @@ export default async function ReceiptsPage({ searchParams }: PageProps<"/receipt
                   {r.receipt_date ? day.format(new Date(`${r.receipt_date}T12:00`)) : "No date"}
                   {r.total_cents !== null && `, ${money(r.total_cents)}`}
                 </span>
+                {r.status === "failed" && r.failure_reason && (
+                  <span className="block text-sm text-danger">{r.failure_reason}</span>
+                )}
               </span>
               <span className={`badge ${status.className}`}>
                 <status.icon aria-hidden className="size-3.5" />
@@ -65,6 +70,16 @@ export default async function ReceiptsPage({ searchParams }: PageProps<"/receipt
                   {content}
                   <ChevronRight aria-hidden className="size-4 text-fg-muted" />
                 </Link>
+              ) : r.status === "failed" ? (
+                <div className="flex min-h-16 items-center gap-4 px-5 py-3">
+                  {content}
+                  <form action={retryReceipt.bind(null, r.id)}>
+                    <button type="submit" className="btn-secondary min-h-9 text-sm">
+                      <RotateCw aria-hidden className="size-4" />
+                      Try again
+                    </button>
+                  </form>
+                </div>
               ) : (
                 <div className="flex min-h-16 items-center gap-4 px-5 py-3 pr-13">{content}</div>
               )}

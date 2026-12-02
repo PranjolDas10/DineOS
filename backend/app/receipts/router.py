@@ -100,6 +100,18 @@ async def get_receipt(receipt_id: UUID, session: TenantSession, response: Respon
     return await _detail(session, receipt)
 
 
+@router.post("/{receipt_id}/retry", response_model=ReceiptOut, dependencies=[Managers])
+async def retry_receipt(
+    receipt_id: UUID, claims: Claims, session: TenantSession, response: Response
+) -> Any:
+    """Parse a `failed` receipt again (status back to `uploaded`). A receipt that is already
+    waiting is returned unchanged, so a double tap is harmless; parsed or confirmed is 409."""
+    await ratelimit.check(ratelimit.RECEIPT_USER, claims["sub"])
+    receipt = await service.retry_receipt(session, receipt_id)
+    response.headers["ETag"] = etag(receipt.version)
+    return receipt
+
+
 @router.post("/{receipt_id}/confirm", response_model=ReceiptDetail, dependencies=[Managers])
 async def confirm_receipt(
     receipt_id: UUID,

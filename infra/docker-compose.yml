@@ -156,10 +156,11 @@ services:
     command: ["python", "-m", "app.worker"]
     environment:
       <<: *backend-env
-      # Empty means parse jobs fail and retry with backoff until a key is set.
+      # Empty: parse jobs retry with backoff, then the receipt is marked failed (retry from the app).
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      # Local only: 1 = parse with a canned result while the key is empty. Never set in production.
-      DEV_FAKE_EXTRACTOR: ${DEV_FAKE_EXTRACTOR:-0}
+      # Local dev: on with DEV_MODE, so a scan reaches review without a key (a canned result).
+      # It only works under DEV_MODE, and a real key always wins.
+      DEV_FAKE_EXTRACTOR: ${DEV_FAKE_EXTRACTOR:-${DEV_MODE:-0}}
       # The worker fetches and accepts Uber Eats orders with these.
       UBER_EATS_CLIENT_ID: ${UBER_EATS_CLIENT_ID:-}
       UBER_EATS_CLIENT_SECRET: ${UBER_EATS_CLIENT_SECRET:-}
