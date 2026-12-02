@@ -50,7 +50,10 @@ export default async function IngredientsPage({ searchParams }: PageProps<"/ingr
         <section className="panel grid justify-items-center gap-2 p-10 text-center">
           <Salad aria-hidden className="size-6 text-fg-muted" />
           <h2 className="font-semibold">No ingredients yet</h2>
-          <p className="max-w-[45ch] text-fg-muted">Add one, or check a scanned receipt on Receipts and its items land here.</p>
+          <p className="max-w-[45ch] text-fg-muted">Add the ones your dishes use. Ingredients you add while writing a recipe land here too, and so do receipts you check.</p>
+          <Link href="/ingredients/new" className="btn-primary">
+            Add your first ingredient
+          </Link>
         </section>
       ) : (
         <>

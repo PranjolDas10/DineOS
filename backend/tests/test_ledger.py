@@ -62,6 +62,38 @@ def test_delivery_commission_and_unknown_cost() -> None:
     assert Entry("cash", 1956 - 540) in entries
 
 
+def test_fixed_fee_is_added_to_the_commission() -> None:
+    order = {
+        "subtotal_cents": 1000,
+        "tax_cents": 0,
+        "tip_cents": 0,
+        "total_cents": 1000,
+        "items": [{"menu_item_id": None, "quantity": Decimal(1), "line_total_cents": 1000}],
+    }
+    entries, _ = sale_entries(order, 2500, {}, fixed_fee_cents=50)  # 25% + 50c an order
+    assert Entry("platform_commission", 300) in entries
+    assert Entry("cash", 700) in entries
+    assert sum(e.amount_cents for e in entries) == 0
+
+
+async def test_channel_fee_keeps_both_parts_and_replaces_them_together(
+    client: AsyncClient, make_tenant: MakeTenant
+) -> None:
+    h = auth_headers(await make_tenant())
+    put = await client.put(
+        "/v1/channel-fees/DoorDash", json={"commission_bps": 2500, "fixed_fee_cents": 50}, headers=h
+    )
+    assert put.json() == {"channel": "doordash", "commission_bps": 2500, "fixed_fee_cents": 50}
+    # An older client that only knows the commission clears the flat fee: PUT replaces the row.
+    await client.put("/v1/channel-fees/doordash", json={"commission_bps": 2000}, headers=h)
+    got = (await client.get("/v1/channel-fees", headers=h)).json()
+    assert got == [{"channel": "doordash", "commission_bps": 2000, "fixed_fee_cents": 0}]
+    bad = await client.put(
+        "/v1/channel-fees/doordash", json={"commission_bps": 0, "fixed_fee_cents": -1}, headers=h
+    )
+    assert bad.status_code == 422
+
+
 def test_allocate_adds_up_exactly() -> None:
     assert allocate(1000, [1, 1, 1]) == [334, 333, 333]
     assert sum(allocate(12000, [4795, 1799])) == 12000

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, CalendarDays, ChartNoAxesColumn, CookingPot, Inbox, ListChecks, Package, Plug, ReceiptText, Salad, Store, Truck, UserRound, Users, type LucideIcon } from "lucide-react";
+import { BookOpen, Bell, CalendarDays, ChartNoAxesColumn, CookingPot, Inbox, ListChecks, Package, Percent, Plug, ReceiptText, Salad, Store, Truck, UserRound, Users, type LucideIcon } from "lucide-react";
 
 export type Role = "owner" | "manager" | "staff";
 // `staff: true` = staff can use it too. Everything else shows money or settings (owners and
@@ -16,7 +16,8 @@ const GROUPS: { title: string; links: Destination[] }[] = [
     title: "Insights",
     links: [
       { href: "/", label: "Profit", icon: ChartNoAxesColumn, hint: "Sales, costs and what is left" },
-      { href: "/menu", label: "Menu costs", icon: CookingPot, hint: "Food cost of every dish" },
+      { href: "/menu", label: "Menu costs", icon: CookingPot, hint: "Food cost of every dish, and add or edit dishes" },
+      { href: "/recipes", label: "Recipes", icon: BookOpen, hint: "What goes into each dish, and shared sauces and bases", tab: false },
       { href: "/customers", label: "Customers", icon: UserRound, hint: "Regulars, repeat rate and what they order", tab: false },
     ],
   },
@@ -38,6 +39,7 @@ const GROUPS: { title: string; links: Destination[] }[] = [
     title: "Settings",
     links: [
       { href: "/settings/team", label: "Team", icon: Users, hint: "Members, roles and invite links", tab: false },
+      { href: "/settings/fees", label: "Channel fees", icon: Percent, hint: "What each delivery app takes from a sale", tab: false },
       { href: "/settings/integrations", label: "Integrations", icon: Plug, hint: "Uber Eats, DoorDash and pickup webhooks", tab: false },
     ],
   },

@@ -34,3 +34,18 @@ export async function updateIngredient(id: string, version: number, fields: Part
   });
   return done(response.status, error);
 }
+
+/** Record what was last paid for a pack, without a receipt. History is append-only: a wrong
+ * price is corrected by recording the right one. The client's id makes a retry one price. */
+export async function addPrice(ingredientId: string, price: { id: string; supplier_id: string | null; pack_qty: number; pack_price_cents: number }) {
+  const { error, response } = await (await api()).POST("/v1/ingredients/{ingredient_id}/prices", {
+    params: { path: { ingredient_id: ingredientId } },
+    body: price,
+  });
+  const failed = saveError(response.status, error, "prices");
+  if (!failed) {
+    revalidatePath(`/ingredients/${ingredientId}`);
+    revalidatePath("/menu");
+  }
+  return failed;
+}

@@ -28,3 +28,4 @@ class MenuItem(Versioned):
     price_cents: Mapped[int]
     recipe_id: Mapped[UUID | None]
     portion_qty: Mapped[Decimal]
+    category: Mapped[str | None]

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BookOpen, Plus, Utensils } from "lucide-react";
 
 import { api, must } from "@/lib/api";
 import { money } from "@/lib/format";
@@ -29,17 +30,35 @@ export default async function MenuCostsPage() {
 
   return (
     <div className="rise mx-auto grid max-w-6xl gap-6 [&>*]:min-w-0">
-      <div>
-        <h1 className="text-2xl font-semibold">Menu costs</h1>
-        <p className="max-w-[65ch] text-fg-muted">
-          What each dish costs to make at today&apos;s ingredient prices, against a {TARGET}% food cost target.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">Menu costs</h1>
+          <p className="max-w-[65ch] text-fg-muted">
+            What each dish costs to make at today&apos;s ingredient prices, against a {TARGET}% food cost target.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Link href="/recipes" className="btn-secondary min-h-9 text-sm">
+            <BookOpen aria-hidden className="size-4" />
+            Recipes
+          </Link>
+          <Link href="/menu/new" className="btn-primary min-h-9 text-sm">
+            <Plus aria-hidden className="size-4" />
+            New dish
+          </Link>
+        </div>
       </div>
 
       {rows.length === 0 ? (
-        <section className="panel p-8">
-          <h2 className="text-xl font-semibold">No menu items yet</h2>
-          <p className="text-fg-muted">Add dishes and their recipes to see what each one costs to make.</p>
+        <section className="panel grid justify-items-center gap-3 p-10 text-center">
+          <Utensils aria-hidden className="size-6 text-fg-muted" />
+          <h2 className="font-semibold">No dishes yet</h2>
+          <p className="max-w-[48ch] text-fg-muted">
+            Add your first dish with a price and what goes in it. DineOS works out what a plate costs and what you keep. Sales that arrive from your orders can be added as dishes too.
+          </p>
+          <Link href="/menu/new" className="btn-primary">
+            Add your first dish
+          </Link>
         </section>
       ) : (
         <>
@@ -76,6 +95,7 @@ export default async function MenuCostsPage() {
                       <Link href={`/menu/${item.menu_item_id}`} className="link">
                         {item.name}
                       </Link>
+                      {item.category && <span className="block text-sm font-normal text-fg-muted">{item.category}</span>}
                     </th>
                     <td className="num">{money(item.price_cents)}</td>
                     <td className="num">{item.cost_cents === null ? "Unknown" : money(item.cost_cents)}</td>

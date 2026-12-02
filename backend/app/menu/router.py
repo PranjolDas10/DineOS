@@ -23,6 +23,8 @@ from app.menu.schemas import (
     RecipeCostOut,
     RecipeCreate,
     RecipeOut,
+    RecipePreviewIn,
+    RecipePreviewOut,
     RecipeUpdate,
 )
 from app.orders import service as orders
@@ -37,6 +39,13 @@ async def create_recipe(body: RecipeCreate, session: TenantSession, response: Re
     row = await crud.create(session, Recipe, body.model_dump(exclude_none=True))
     response.headers["ETag"] = etag(row.version)
     return row
+
+
+@router.post("/recipes/preview-cost", response_model=RecipePreviewOut)
+async def preview_recipe_cost(body: RecipePreviewIn, session: TenantSession) -> Any:
+    """What this recipe would cost as typed. Writes nothing."""
+    lines = [line.model_dump() for line in body.lines]
+    return await service.preview_cost(session, body.recipe_id, body.yield_qty, lines)
 
 
 @router.get("/recipes", response_model=Page[RecipeOut])
