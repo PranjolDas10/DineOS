@@ -26,6 +26,18 @@ x-backend-env: &backend-env
 services:
   postgres:
     image: postgres:18
+    # pg_stat_statements finds slow queries in production (SELECT ... FROM pg_stat_statements
+    # ORDER BY total_exec_time DESC). random_page_cost: the data sits on SSD.
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - track_io_timing=on
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-256MB}
     environment:
       POSTGRES_USER: dineos
       POSTGRES_PASSWORD: dineos
@@ -119,7 +131,7 @@ services:
       storage-init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
       interval: 5s
       timeout: 3s
       retries: 10

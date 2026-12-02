@@ -292,7 +292,7 @@ uv run python -m uvicorn app.main:app --port 8001
 # Web (Node 20), in a second terminal
 cd web
 npm ci
-API_URL=http://localhost:8001 DEMO_LOGIN=1 npm run dev
+API_URL=http://127.0.0.1:8001 DEMO_LOGIN=1 npm run dev
 ```
 
 </details>
