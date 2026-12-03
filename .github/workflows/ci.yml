@@ -117,6 +117,13 @@ jobs:
       # Service containers can't take a command, so storage starts here.
       - run: docker run -d -p 8333:8333 -e S3_ACCESS_KEY="$AWS_ACCESS_KEY_ID" -e S3_SECRET_KEY="$AWS_SECRET_ACCESS_KEY" -v "${{ github.workspace }}/infra/seaweedfs/start.sh:/start.sh:ro" --entrypoint /bin/sh chrislusf/seaweedfs:4.50 /start.sh
       - run: psql postgresql://dineos:dineos@localhost:5432/dineos -f infra/postgres/init/01-app-role.sql
+      # The seed is anchored to "today" in New York (the demo's time zone); the specs assert on
+      # that day. Seeding before midnight and testing after it made orders and checklists fail
+      # (they looked at an empty new day). So never start the run within 30 minutes of it.
+      - name: Start after New York midnight, not across it
+        run: |
+          now=$(TZ=America/New_York date +%s); left=$(( $(TZ=America/New_York date -d 'tomorrow 00:01' +%s) - now ))
+          if [ "$left" -lt 1800 ]; then echo "waiting ${left}s for the new day"; sleep "$left"; fi
       - working-directory: backend
         run: |
           uv sync --locked
