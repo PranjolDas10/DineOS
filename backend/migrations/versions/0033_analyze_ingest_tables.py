@@ -9,8 +9,10 @@ for a long while the planner thinks the new restaurant's rows are rare and picks
 ledger_transactions_day_idx (all of the restaurant's days, filtered by order id) instead of
 ledger_transactions_order_idx for post_order's live-sale lookup: 31 ms and 24k buffer hits per
 call instead of 0.14 ms. Two fixes: these tables re-analyze after 1% growth (+500 rows), and
-analyze_ingest_tables() lets a job analyze them at the end of an import. ANALYZE needs table
-ownership, so the function is a definer function like claim_job and prune_jobs.
+analyze_ingest_tables() lets a job analyze orders and order_events at the end of an import
+(the ledger is not in it: post_order jobs write it after the import commits, so only the 1%
+setting helps there). ANALYZE needs table ownership, so the function is a definer function
+like claim_job and prune_jobs.
 """
 
 from alembic import op

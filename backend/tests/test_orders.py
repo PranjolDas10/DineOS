@@ -1,5 +1,6 @@
 """Order inbox: CSV parsing, idempotent imports, versioned orders, replay from the event log."""
 
+import asyncio
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -208,28 +209,38 @@ def test_a_huge_export_is_refused_not_loaded(monkeypatch: pytest.MonkeyPatch) ->
 
 
 async def test_bulk_jobs_refresh_planner_statistics(
-    client: AsyncClient,
-    restaurant: tuple[UUID, dict[str, str]],
-    files: dict[str, bytes],
-    monkeypatch: pytest.MonkeyPatch,
+    client: AsyncClient, restaurant: tuple[UUID, dict[str, str]], files: dict[str, bytes]
 ) -> None:
     """A new restaurant's rows are unknown to the planner until an ANALYZE (migration 0033), so
     an import and a replay run one at the end, and the tables re-analyze after 1% growth."""
-    calls = 0
-    real = service.analyze_tables
 
-    async def counting(session: Any) -> None:
-        nonlocal calls
-        calls += 1
-        await real(session)  # also proves the app role may call the definer function
+    async def analyzed() -> int:
+        async with SessionLocal() as session:
+            return int(
+                await session.scalar(
+                    text(
+                        "SELECT sum(analyze_count) FROM pg_stat_user_tables"
+                        " WHERE relname IN ('orders', 'order_events')"
+                    )
+                )
+                or 0
+            )
 
-    monkeypatch.setattr(service, "analyze_tables", counting)
+    async def grew_after(before: int) -> bool:
+        for _ in range(50):  # statistics reach the shared view a moment after commit
+            if await analyzed() > before:
+                return True
+            await asyncio.sleep(0.1)
+        return False
+
+    before = await analyzed()
     await run_import(client, restaurant, files, EXPORT)
-    assert calls == 1
+    assert await grew_after(before)
+    before = await analyzed()
     async with SessionLocal() as session, session.begin():
         await set_tenant(session, restaurant[0])
         await service.replay_orders(session, {})
-    assert calls == 2
+    assert await grew_after(before)
 
     async with SessionLocal() as session:
         options = (
@@ -243,3 +254,4 @@ async def test_bulk_jobs_refresh_planner_statistics(
     assert len(options) == 4
     for _, reloptions in options:
         assert "autovacuum_analyze_scale_factor=0.01" in reloptions
+        assert "autovacuum_analyze_threshold=500" in reloptions
