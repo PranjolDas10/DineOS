@@ -345,7 +345,15 @@ infra/       docker-compose.yml, Postgres role bootstrap
 
 ## Deploying
 
-The Compose file is the deployment unit: the same images run locally and on a single VM. A Terraform and hosted-demo kit is planned and not in this repository yet.
+The Compose file is the deployment unit: the same images run locally and on a single VM. The production kit lives in `infra/`:
+
+- `compose.prod.yml`: every secret required, development switches pinned off, restart policies, healthchecks, resource limits for a 4-OCPU/24 GB arm64 VM; only Caddy publishes ports. `compose.demo.yml` adds the public demo's sign-in button and allows the demo seed (the seed refuses to run anywhere else).
+- `caddy/Caddyfile`: TLS for the web, API and files hosts, security headers, compression, unbuffered event streams.
+- `backup/`: nightly `pg_dump` and a copy of uploads to off-site S3-compatible storage with retention, plus `restore.sh`.
+- `terraform/oracle`: the Always Free Ampere VM, its network (SSH only from your address) and cloud-init.
+- `prod-smoke.sh`: runs the production stack locally on ports 8080/8443 and checks TLS, sign-in, a signed webhook arriving on the live stream, a presigned upload and a backup restore, then removes it.
+
+Settings template: `infra/prod.env.example`.
 
 Production secrets (never copy `infra/.env.example` to a server):
 
