@@ -26,7 +26,9 @@ if [ "${1:-}" != "--nightly" ]; then
 	exit
 fi
 while true; do
-	backup || echo "backup FAILED" >&2
+	# Its own process: inside `backup || ...` bash would ignore set -e, and a failed upload
+	# would still prune old dumps and report success.
+	"$0" || echo "backup FAILED" >&2
 	now=$(date -u +%s)
 	next=$(date -u -d "today $BACKUP_AT" +%s)
 	[ "$next" -gt "$now" ] || next=$(date -u -d "tomorrow $BACKUP_AT" +%s)

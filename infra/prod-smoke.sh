@@ -106,7 +106,12 @@ c -o /dev/null -w '%{http_code}' -X PUT -H 'content-type: image/jpeg' --data-bin
 c -o /dev/null -w '%{http_code}' https://files.localhost:8443/uploads/ | grep -q 403 || fail "unsigned storage request allowed"
 ok "presigned upload via the files host; unsigned refused"
 
-dc exec -T backup rclone mkdir backup:backups
+# A backup that can't upload must fail loudly (and so skip pruning and the health file).
+if out=$(dc exec -T -e RCLONE_CONFIG_BACKUP_SECRET_ACCESS_KEY=wrong backup backup.sh 2>&1); then
+	fail "backup with a wrong key exited 0"
+fi
+grep -q 'backup ok' <<<"$out" && fail "backup with a wrong key claimed success"
+ok "a failed upload fails the backup"
 dc exec -T backup backup.sh | grep -q 'backup ok' || fail backup
 dc exec -T backup restore.sh latest dineos_restore >/dev/null
 count() { dc exec -T postgres psql -U dineos -d "$1" -tAc \
