@@ -32,7 +32,7 @@ from app.auth.service import hash_password
 from app.auth.tokens import issue_access
 from app.checklists import service as checklists
 from app.checklists.models import Check, Run
-from app.config import MigrationSettings
+from app.config import MigrationSettings, settings
 from app.db import SessionLocal, set_tenant
 from app.inventory import service as inventory
 from app.ledger import service as _ledger  # noqa: F401  (registers the post_order job)
@@ -269,6 +269,12 @@ async def _delete_tenant(conn: AsyncConnection, tenant_id: uuid.UUID) -> None:
 
 
 async def seed(password: str, reset: bool = False) -> None:
+    if not settings.dev_mode and os.environ.get("DEMO_MODE") != "1":
+        # A production server must never get the demo owner (whose password is public).
+        raise SystemExit(
+            "Demo data only goes into development (DEV_MODE=1) or the public demo"
+            " (DEMO_MODE=1, infra/compose.demo.yml)."
+        )
     rng = random.Random(7)  # same demo every run
     tz = ZoneInfo(TZ)
     today = datetime.now(tz).date()
@@ -406,7 +412,10 @@ async def seed(password: str, reset: bool = False) -> None:
             },
         )
         for name, (rate, role, (start, end)) in STAFF.items():
-            staff = await call("POST", "/v1/staff", {"name": name, "hourly_rate_cents": rate})
+            body = {"name": name, "hourly_rate_cents": rate}
+            if name == "Meena":  # the staff login is Meena, so "my shifts" has shifts to show
+                body["user_id"] = str(staff_id)
+            staff = await call("POST", "/v1/staff", body)
             # Past four weeks plus the week ahead, so the schedule page has a full grid.
             for d in range(-7, DAYS):
                 day = today - timedelta(days=d)

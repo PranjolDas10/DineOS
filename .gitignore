@@ -169,3 +169,9 @@ htmlcov/
 # Receipt eval runs (may contain real supplier data)
 evals/results/
 evals/data/
+
+# Terraform (state holds resource ids; tfvars hold your OCIDs)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars

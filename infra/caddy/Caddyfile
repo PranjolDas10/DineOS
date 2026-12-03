@@ -1,0 +1,59 @@
+# Three hostnames, one VM. Caddy gets and renews the certificates (CADDY_TLS = your email), or
+# signs its own when CADDY_TLS=internal (local test). It replaces any X-Forwarded-For a caller
+# sends with the caller's real address, which the API and the web BFF rely on for rate limits.
+
+(edge) {
+	tls {$CADDY_TLS}
+	header {
+		# "?" = only when the app didn't set it (the web app sends its own CSP and HSTS).
+		?Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		?X-Content-Type-Options nosniff
+		?Referrer-Policy strict-origin-when-cross-origin
+		?X-Frame-Options DENY
+		-Server
+	}
+	log
+}
+
+# Dashboard. Its live order feed is a long-lived event stream: send each event at once and
+# keep it out of the compressor, which would hold events back until a block fills.
+{$WEB_DOMAIN} {
+	import edge
+	handle /api/orders/stream {
+		reverse_proxy web:3000 {
+			flush_interval -1
+		}
+	}
+	handle {
+		encode zstd gzip
+		reverse_proxy web:3000
+	}
+}
+
+# API for the phones, delivery-platform webhooks (/v1/webhooks/*) and the web server.
+# The API compresses its own responses and caps bodies at 1 MB; the edge cap only stops
+# larger uploads before they reach Python.
+{$API_DOMAIN} {
+	import edge
+	request_body {
+		max_size 2MB
+	}
+	handle /v1/orders/stream {
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+	handle {
+		reverse_proxy api:8000
+	}
+}
+
+# Object storage, for presigned uploads and downloads only (SeaweedFS refuses unsigned
+# requests). The Host header passes through unchanged because it is part of the signature.
+{$FILES_DOMAIN} {
+	import edge
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy seaweedfs:8333
+}
