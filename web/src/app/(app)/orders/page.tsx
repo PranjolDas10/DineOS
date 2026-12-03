@@ -162,6 +162,9 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
           <Inbox aria-hidden className="size-6 text-fg-muted" />
           <h2 className="font-semibold">No orders on {day === today ? "today yet" : dayLabel(day)}</h2>
           <p className="max-w-[45ch] text-fg-muted">Orders appear here as they come in from pickup and the delivery apps, or when a sales export from the till is imported.</p>
+          <a href="#import" className="btn-secondary mt-2">
+            Import a sales export
+          </a>
         </section>
       ) : (
         <>

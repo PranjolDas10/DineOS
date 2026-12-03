@@ -5,6 +5,8 @@ import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { CircleAlert } from "lucide-react";
 
+import { toast } from "@/components/toast";
+
 import type { Schemas } from "@/lib/api";
 import { money } from "@/lib/format";
 import type { SaveError } from "@/lib/inventory";
@@ -70,7 +72,10 @@ export function RecipeEditor({
     if (!complete || !payload || !yieldQty) return;
     startTransition(async () => {
       const result = await saveRecipe({ id, version, name: name.trim(), yieldQty, yieldUnit: base, lines: payload });
-      if (result.ok) return router.push("/recipes");
+      if (result.ok) {
+        toast(version === null ? "Recipe added" : "Recipe saved");
+        return router.push("/recipes");
+      }
       setError(result.error);
       if (result.version !== undefined) setVersion(result.version);
     });

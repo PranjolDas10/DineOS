@@ -1,49 +1,50 @@
 "use client";
 
-import Link from "@/components/link";
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { BookOpen, Bell, CalendarDays, ChartNoAxesColumn, CookingPot, Inbox, KeyRound, ListChecks, Smartphone, Building2, Package, Percent, Plug, ReceiptText, Salad, Store, Truck, UserRound, Users, type LucideIcon } from "lucide-react";
+import { BookOpen, Bell, Ellipsis, LogOut, CalendarDays, ChartNoAxesColumn, CookingPot, Inbox, KeyRound, ListChecks, Smartphone, Building2, Package, Percent, Plug, ReceiptText, Salad, Store, Truck, UserRound, Users, type LucideIcon } from "lucide-react";
+
+import Link from "@/components/link";
 
 export type Role = "owner" | "manager" | "staff";
 // `staff: true` = staff can use it too. Everything else shows money or settings (owners and
 // managers only); the API refuses those to staff anyway, this just keeps dead links out of view.
-export type Destination = { href: string; label: string; icon: LucideIcon; hint: string; tab?: false; staff?: true };
+export type Destination = { href: string; label: string; icon: LucideIcon; hint: string; staff?: true };
 
-// One list feeds the sidebar and the command menu, so they can't drift apart. `tab: false` keeps a
-// link out of the phone's bottom bar (five tabs at most); the top bar carries it there instead.
+// One list feeds the sidebar, the phone's More sheet and the command menu, so they can't drift apart.
 const GROUPS: { title: string; links: Destination[] }[] = [
   {
     title: "Insights",
     links: [
       { href: "/", label: "Profit", icon: ChartNoAxesColumn, hint: "Sales, costs and what is left" },
       { href: "/menu", label: "Menu costs", icon: CookingPot, hint: "Food cost of every dish, and add or edit dishes" },
-      { href: "/recipes", label: "Recipes", icon: BookOpen, hint: "What goes into each dish, and shared sauces and bases", tab: false },
-      { href: "/customers", label: "Customers", icon: UserRound, hint: "Regulars, repeat rate and what they order", tab: false },
+      { href: "/recipes", label: "Recipes", icon: BookOpen, hint: "What goes into each dish, and shared sauces and bases" },
+      { href: "/customers", label: "Customers", icon: UserRound, hint: "Regulars, repeat rate and what they order" },
     ],
   },
   {
     title: "Operations",
     links: [
-      { href: "/alerts", label: "Alerts", icon: Bell, hint: "Price changes and overdue checklists", tab: false, staff: true },
+      { href: "/alerts", label: "Alerts", icon: Bell, hint: "Price changes and overdue checklists", staff: true },
       { href: "/orders", label: "Orders", icon: Inbox, hint: "Every channel's orders, day by day" },
       { href: "/receipts", label: "Receipts", icon: ReceiptText, hint: "Review scanned supplier receipts" },
-      { href: "/checklists", label: "Checklists", icon: ListChecks, hint: "Closing progress, history, photo proof and templates", tab: false, staff: true },
-      { href: "/stock", label: "Stock", icon: Package, hint: "On hand against par, counts and waste", tab: false, staff: true },
-      { href: "/purchase-orders", label: "Purchase orders", icon: Truck, hint: "What to order from each supplier, as a message", tab: false },
-      { href: "/ingredients", label: "Ingredients", icon: Salad, hint: "Par levels, reorder points, storage areas and prices", tab: false },
-      { href: "/suppliers", label: "Suppliers", icon: Store, hint: "Who you order from and who to call", tab: false },
+      { href: "/checklists", label: "Checklists", icon: ListChecks, hint: "Closing progress, history, photo proof and templates", staff: true },
+      { href: "/stock", label: "Stock", icon: Package, hint: "On hand against par, counts and waste", staff: true },
+      { href: "/purchase-orders", label: "Purchase orders", icon: Truck, hint: "What to order from each supplier, as a message" },
+      { href: "/ingredients", label: "Ingredients", icon: Salad, hint: "Par levels, reorder points, storage areas and prices" },
+      { href: "/suppliers", label: "Suppliers", icon: Store, hint: "Who you order from and who to call" },
       { href: "/schedule", label: "Schedule", icon: CalendarDays, hint: "Shifts and labor for the week" },
     ],
   },
   {
     title: "Settings",
     links: [
-      { href: "/settings/restaurant", label: "Restaurant", icon: Building2, hint: "Name, time zone and currency", tab: false },
-      { href: "/settings/team", label: "Team", icon: Users, hint: "Members, roles and invite links", tab: false },
-      { href: "/settings/fees", label: "Channel fees", icon: Percent, hint: "What each delivery app takes from a sale", tab: false },
-      { href: "/settings/integrations", label: "Integrations", icon: Plug, hint: "Uber Eats, DoorDash and pickup webhooks", tab: false },
-      { href: "/get-app", label: "Phone app", icon: Smartphone, hint: "Get DineOS on your phone: checklists, counts and scans", tab: false, staff: true },
-      { href: "/settings/account", label: "Account", icon: KeyRound, hint: "Change your password, sign out everywhere", tab: false, staff: true },
+      { href: "/settings/restaurant", label: "Restaurant", icon: Building2, hint: "Name, time zone and currency" },
+      { href: "/settings/team", label: "Team", icon: Users, hint: "Members, roles and invite links" },
+      { href: "/settings/fees", label: "Channel fees", icon: Percent, hint: "What each delivery app takes from a sale" },
+      { href: "/settings/integrations", label: "Integrations", icon: Plug, hint: "Uber Eats, DoorDash and pickup webhooks" },
+      { href: "/get-app", label: "Phone app", icon: Smartphone, hint: "Get DineOS on your phone: checklists, counts and scans", staff: true },
+      { href: "/settings/account", label: "Account", icon: KeyRound, hint: "Change your password, sign out everywhere", staff: true },
     ],
   },
 ];
@@ -55,36 +56,47 @@ export function groupsFor(role: Role) {
   );
 }
 
-/** `counts` puts a number beside a link, e.g. unread alerts. */
+// The phone's bottom bar: the pages used on the floor, then More for everything else.
+const TABS: Record<Role, string[]> = {
+  owner: ["/", "/menu", "/orders", "/receipts"],
+  manager: ["/", "/menu", "/orders", "/receipts"],
+  staff: ["/checklists", "/stock"],
+};
+
+const isCurrent = (href: string, pathname: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+
+function Count({ n }: { n?: number }) {
+  if (!n) return null;
+  return (
+    <span className="ml-auto rounded-full bg-primary px-1.5 text-xs leading-5 font-semibold text-on-primary">
+      {n >= 100 ? "99+" : n}
+      <span className="sr-only"> new</span>
+    </span>
+  );
+}
+
+/** The sidebar at laptop width. `counts` puts a number beside a link, e.g. unread alerts. */
 export function Nav({ role, counts = {} }: { role: Role; counts?: Record<string, number> }) {
   const pathname = usePathname();
   return (
-    <div className="flex justify-around lg:grid lg:justify-normal lg:gap-5">
+    <div className="grid gap-5">
       {groupsFor(role).map((group) => (
-        <div key={group.title} className="contents lg:block">
-          <p className="mb-1 hidden px-2.5 text-xs font-medium text-fg-muted lg:block">{group.title}</p>
-          <ul className="contents lg:grid lg:gap-0.5">
-            {group.links.map(({ href, label, icon: Icon, tab }) => {
-              const current = href === "/" ? pathname === "/" : pathname.startsWith(href);
-              return (
-                <li key={href} className={`min-w-0 flex-1 lg:flex-none ${tab === false ? "max-lg:hidden" : ""}`}>
-                  <Link
-                    href={href}
-                    aria-current={current ? "page" : undefined}
-                    className="relative flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-[0.6875rem] font-medium whitespace-nowrap text-fg-muted transition-colors hover:text-fg aria-[current=page]:text-fg lg:min-h-9 lg:flex-row lg:justify-start lg:gap-2.5 lg:rounded-md lg:px-2.5 lg:text-sm lg:hover:bg-surface-sunken lg:aria-[current=page]:bg-surface-sunken"
-                  >
-                    <Icon aria-hidden className="size-5 lg:size-4" />
-                    {label}
-                    {counts[href] > 0 && (
-                      <span className="absolute top-1.5 left-1/2 ml-1.5 rounded-full bg-primary px-1.5 text-[0.6875rem] leading-4 font-semibold text-on-primary lg:static lg:ml-auto lg:text-xs lg:leading-5">
-                        {counts[href] >= 100 ? "99+" : counts[href]}
-                        <span className="sr-only"> new</span>
-                      </span>
-                    )}
-                  </Link>
-                </li>
-              );
-            })}
+        <div key={group.title}>
+          <p className="mb-1 px-2.5 text-xs font-medium text-fg-muted">{group.title}</p>
+          <ul className="grid gap-0.5">
+            {group.links.map(({ href, label, icon: Icon }) => (
+              <li key={href}>
+                <Link
+                  href={href}
+                  aria-current={isCurrent(href, pathname) ? "page" : undefined}
+                  className="flex min-h-9 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-fg-muted transition-colors hover:bg-surface-sunken hover:text-fg active:bg-line aria-[current=page]:bg-surface-sunken aria-[current=page]:text-fg"
+                >
+                  <Icon aria-hidden className="size-4" />
+                  {label}
+                  <Count n={counts[href]} />
+                </Link>
+              </li>
+            ))}
           </ul>
         </div>
       ))}
@@ -92,7 +104,90 @@ export function Nav({ role, counts = {} }: { role: Role; counts?: Record<string,
   );
 }
 
-/** Alerts on a phone: the bottom bar holds five tabs, so alerts get a bell in the top bar. */
+const TAB =
+  "flex min-h-14 flex-1 cursor-pointer flex-col items-center justify-center gap-1 px-1 text-[0.6875rem] font-medium whitespace-nowrap text-fg-muted transition-colors active:text-fg aria-[current=page]:text-fg";
+
+/** The phone's bottom bar, in thumb reach. More opens a sheet with every other page, the theme and
+ * sign out, so no page is reachable only by search. */
+export function TabBar({ role, logout, theme }: { role: Role; logout: () => Promise<void>; theme: React.ReactNode }) {
+  const pathname = usePathname();
+  const sheet = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  const links = groupsFor(role).flatMap((g) => g.links);
+  const tabs = TABS[role].flatMap((href) => links.filter((l) => l.href === href));
+  const inMore = !tabs.some((t) => isCurrent(t.href, pathname));
+  // A tapped link closes the sheet; so does any other navigation (Back) while it is open.
+  useEffect(() => sheet.current?.close(), [pathname]);
+
+  return (
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <ul className="flex">
+        {tabs.map(({ href, label, icon: Icon }) => (
+          <li key={href} className="flex min-w-0 flex-1">
+            <Link href={href} aria-current={isCurrent(href, pathname) ? "page" : undefined} className={TAB}>
+              <Icon aria-hidden className="size-5" />
+              {label}
+            </Link>
+          </li>
+        ))}
+        <li className="flex min-w-0 flex-1">
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onClick={() => sheet.current?.showModal()}
+            className={`${TAB} ${inMore ? "text-fg" : ""}`}
+          >
+            <Ellipsis aria-hidden className="size-5" />
+            More
+          </button>
+        </li>
+      </ul>
+      <dialog
+        ref={sheet}
+        aria-label="More"
+        onToggle={(e) => setOpen(e.currentTarget.open)}
+        onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
+        className="sheet mt-auto mb-0 max-h-[85dvh] w-full max-w-none rounded-t-xl border-t border-line bg-surface p-0 text-fg shadow-pop"
+      >
+        <div className="grid gap-4 px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+          <span aria-hidden className="mx-auto h-1 w-10 rounded-full bg-line-strong" />
+          {groupsFor(role).map((group) => (
+            <div key={group.title}>
+              <p className="mb-1 px-2 text-xs font-medium text-fg-muted">{group.title}</p>
+              <ul className="grid grid-cols-2 gap-1">
+                {group.links.map(({ href, label, icon: Icon }) => (
+                  <li key={href}>
+                    <Link
+                      href={href}
+                      aria-current={isCurrent(href, pathname) ? "page" : undefined}
+                      onClick={() => sheet.current?.close()}
+                      className="flex min-h-12 items-center gap-3 rounded-md px-2 font-medium transition-colors active:bg-surface-sunken aria-[current=page]:bg-surface-sunken"
+                    >
+                      <Icon aria-hidden className="size-5 text-fg-muted" />
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
+            <form action={logout}>
+              <button type="submit" className="flex min-h-12 cursor-pointer items-center gap-3 rounded-md px-2 font-medium text-fg-muted active:bg-surface-sunken">
+                <LogOut aria-hidden className="size-5" />
+                Sign out
+              </button>
+            </form>
+            {theme}
+          </div>
+        </div>
+      </dialog>
+    </nav>
+  );
+}
+
+/** Alerts on a phone: a bell in the top bar, one tap from anywhere. */
 export function AlertsBell({ unread }: { unread: number }) {
   const pathname = usePathname();
   return (

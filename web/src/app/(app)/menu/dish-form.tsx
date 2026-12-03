@@ -5,6 +5,8 @@ import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { CircleAlert } from "lucide-react";
 
+import { toast } from "@/components/toast";
+
 import type { Schemas } from "@/lib/api";
 import { money, parseDollars } from "@/lib/format";
 import type { SaveError } from "@/lib/inventory";
@@ -77,6 +79,7 @@ export function DishForm({
       const fields = { name: name.trim(), price_cents: cents, category: category.trim() || null, recipe_id: recipe, portion_qty: portionQty };
       const failed = await (dish ? updateDish(dish.id, dish.version, fields) : createDish(id, fields));
       if (failed) return setError(failed);
+      toast(dish ? "Dish saved" : `${fields.name} added to the menu`);
       router.push(dish ? `/menu/${dish.id}` : "/menu");
     });
   }
