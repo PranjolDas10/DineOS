@@ -1,5 +1,6 @@
 """Order inbox: CSV parsing, idempotent imports, versioned orders, replay from the event log."""
 
+import asyncio
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -205,3 +206,52 @@ def test_a_huge_export_is_refused_not_loaded(monkeypatch: pytest.MonkeyPatch) ->
     row = "A1,2026-10-20 18:00,dine_in,Naan,1,3.99\n"
     with pytest.raises(parsing.SalesFileError, match="more than 2 rows"):
         parsing.parse_sales(header + row * 3, "dineos", ZoneInfo("UTC"))
+
+
+async def test_bulk_jobs_refresh_planner_statistics(
+    client: AsyncClient, restaurant: tuple[UUID, dict[str, str]], files: dict[str, bytes]
+) -> None:
+    """A new restaurant's rows are unknown to the planner until an ANALYZE (migration 0033), so
+    an import and a replay run one at the end, and the tables re-analyze after 1% growth."""
+
+    async def analyzed() -> int:
+        async with SessionLocal() as session:
+            return int(
+                await session.scalar(
+                    text(
+                        "SELECT sum(analyze_count) FROM pg_stat_user_tables"
+                        " WHERE relname IN ('orders', 'order_events')"
+                    )
+                )
+                or 0
+            )
+
+    async def grew_after(before: int) -> bool:
+        for _ in range(50):  # statistics reach the shared view a moment after commit
+            if await analyzed() > before:
+                return True
+            await asyncio.sleep(0.1)
+        return False
+
+    before = await analyzed()
+    await run_import(client, restaurant, files, EXPORT)
+    assert await grew_after(before)
+    before = await analyzed()
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, restaurant[0])
+        await service.replay_orders(session, {})
+    assert await grew_after(before)
+
+    async with SessionLocal() as session:
+        options = (
+            await session.execute(
+                text(
+                    "SELECT relname, reloptions FROM pg_class WHERE relname IN"
+                    " ('ledger_transactions', 'ledger_entries', 'orders', 'order_events')"
+                )
+            )
+        ).all()
+    assert len(options) == 4
+    for _, reloptions in options:
+        assert "autovacuum_analyze_scale_factor=0.01" in reloptions
+        assert "autovacuum_analyze_threshold=500" in reloptions

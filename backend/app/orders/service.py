@@ -86,6 +86,14 @@ async def import_sales(session: AsyncSession, payload: dict[str, Any]) -> None:
     imp.status, imp.error = "imported", None
     imp.orders_new, imp.orders_updated = counts["new"], counts["updated"]
     imp.duplicates = counts["duplicate"] + counts["stale"]
+    await analyze_tables(session)
+
+
+async def analyze_tables(session: AsyncSession) -> None:
+    """Refresh planner statistics after a bulk load. Until then the planner does not know the
+    new rows exist and can pick a scan of the whole restaurant (migration 0033). Last in the
+    job, so the table lock it takes is held only until commit."""
+    await session.execute(text("SELECT analyze_ingest_tables()"))
 
 
 async def _lock(session: AsyncSession, key: str) -> None:
@@ -327,6 +335,7 @@ async def replay_orders(session: AsyncSession, payload: dict[str, Any]) -> None:
     menu_ids = await menu.menu_item_ids_by_name(session, names)
     for event_id, source, event_payload in latest:
         await project(session, source, event_payload, event_id, menu_ids, force=True)
+    await analyze_tables(session)
 
 
 async def order_for_posting(session: AsyncSession, order_id: UUID) -> dict[str, Any] | None:
