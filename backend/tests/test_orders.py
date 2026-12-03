@@ -205,3 +205,41 @@ def test_a_huge_export_is_refused_not_loaded(monkeypatch: pytest.MonkeyPatch) ->
     row = "A1,2026-10-20 18:00,dine_in,Naan,1,3.99\n"
     with pytest.raises(parsing.SalesFileError, match="more than 2 rows"):
         parsing.parse_sales(header + row * 3, "dineos", ZoneInfo("UTC"))
+
+
+async def test_bulk_jobs_refresh_planner_statistics(
+    client: AsyncClient,
+    restaurant: tuple[UUID, dict[str, str]],
+    files: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A new restaurant's rows are unknown to the planner until an ANALYZE (migration 0033), so
+    an import and a replay run one at the end, and the tables re-analyze after 1% growth."""
+    calls = 0
+    real = service.analyze_tables
+
+    async def counting(session: Any) -> None:
+        nonlocal calls
+        calls += 1
+        await real(session)  # also proves the app role may call the definer function
+
+    monkeypatch.setattr(service, "analyze_tables", counting)
+    await run_import(client, restaurant, files, EXPORT)
+    assert calls == 1
+    async with SessionLocal() as session, session.begin():
+        await set_tenant(session, restaurant[0])
+        await service.replay_orders(session, {})
+    assert calls == 2
+
+    async with SessionLocal() as session:
+        options = (
+            await session.execute(
+                text(
+                    "SELECT relname, reloptions FROM pg_class WHERE relname IN"
+                    " ('ledger_transactions', 'ledger_entries', 'orders', 'order_events')"
+                )
+            )
+        ).all()
+    assert len(options) == 4
+    for _, reloptions in options:
+        assert "autovacuum_analyze_scale_factor=0.01" in reloptions
