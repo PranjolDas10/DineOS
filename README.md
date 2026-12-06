@@ -20,7 +20,6 @@ Multi-tenant by row-level security, double-entry books, idempotent order ingesti
 - [Tests and quality gates](#tests-and-quality-gates)
 - [Repository layout](#repository-layout)
 - [Deploying](#deploying)
-- [Status](#status)
 
 ## What is built
 
@@ -32,15 +31,15 @@ Everything below exists in the code and is covered by the API routers or web pag
 | **Food cost from recipes** | Recipes nest (a gravy inside a curry). Cost is computed over the whole graph from the latest supplier prices; an unknown cost shows as unknown, never as $0. A dish page flattens a plate to raw ingredients and has a price calculator. | `menu`, web `/menu`, `/menu/[id]` |
 | **Receipts keep prices current** | A photo of a supplier receipt is read by Claude vision. The owner checks the lines the model was unsure about (least certain first); confirmed lines become ingredient prices and stock receipts. Every correction is stored as an evaluation label. | `receipts`, web `/receipts` |
 | **Price watch and menu matrix** | When a receipt moves a price, DineOS shows which dishes it hit, splits the change exactly by ingredient, and puts a weekly dollar figure on it. Dishes are classed into stars, plowhorses, puzzles and dogs. | `GET /v1/reports/margin-watch`, `/menu-matrix` |
-| **Stock, par levels, waste** | Append-only stock movements, on-hand computed from the latest count plus later movements, counts as server-side deltas, low-stock alerts that fire once, a waste log with reason and photo that posts to the ledger. | `inventory`, `/v1/stock`, `/v1/waste` |
+| **Stock, par levels, waste** | Append-only stock movements, on-hand computed from the latest count plus later movements, counts as server-side deltas, low-stock alerts that fire once, a waste log with reason and photo that posts to the ledger. | `inventory`, web `/stock`, `/ingredients` |
+| **Suppliers and purchase orders** | Suggested orders per supplier that top low and out items back up to par in whole packs, editable, then copied to the supplier as a message. | `GET /v1/stock/suggested-orders`, web `/purchase-orders`, `/suppliers` |
 | **Unified order inbox** | Uber Eats, DoorDash and pickup webhooks plus POS CSV exports land in an append-only event log; orders are a projection that can be rebuilt by replay. The web Orders page updates live over Server-Sent Events. | `orders`, `integrations`, web `/orders` |
 | **Customers (CRM-lite)** | Customers are derived from order events where a channel can identify them (pickup phone, platform customer id) and stored with minimal personal data: first name and last initial, last four digits, and a keyed hash. Repeat rate, new vs returning per week, top dishes and channel mix per customer; the page says what share of orders it could identify. | `orders` (`/v1/customers`, `/v1/reports/customers`), web `/customers` |
 | **Scheduling** | A weekly shift grid in the restaurant's timezone. Double-booking a person is impossible: the database refuses it. Labor cost feeds the profit report. | `scheduling`, web `/schedule` |
-| **Closing checklist** | Recurring daily checklists, offline-safe check-offs, optional photo proof, overdue alerts. The Android app is the main client. | `checklists` |
+| **Closing checklist** | Recurring daily checklists, offline-safe check-offs, optional photo proof, overdue alerts. The Android app is the main client; the web page edits templates and shows completion history. | `checklists`, web `/checklists` |
 | **Alerts and push** | An alerts inbox (price changes, low stock, overdue checklist) and Firebase Cloud Messaging push, off until credentials are set. | `alerts`, `push`, web `/alerts` |
-| **Accounts and teams** | Self-serve sign-up creates a restaurant and its owner; invite managers and staff by link; one login can belong to several restaurants and switch between them; staff see a reduced app. | `auth`, web `/signup`, `/invite`, `/settings/team` |
-
-Not built yet: a web page for stock, checklists or integrations (the APIs exist), purchase orders, demand forecasting, and a hosted demo.
+| **Accounts and teams** | Self-serve sign-up creates a restaurant and its owner, with an onboarding checklist; invite managers and staff by link; password reset by email; one login can belong to several restaurants and switch between them; staff see a reduced app. | `auth`, `onboarding`, web `/signup`, `/invite`, `/settings/team` |
+| **Integrations and fees** | Connect Uber Eats through Uber's sign-in, DoorDash and pickup by signed webhook; set each channel's commission and fixed fee so the ledger books them. | `integrations`, web `/settings/integrations`, `/settings/fees` |
 
 ## Screenshots
 
@@ -126,7 +125,7 @@ flowchart LR
 
 **Why this shape**
 
-- **Postgres is the system of record for everything that must not be lost**: business data, the append-only event log, the ledger, the job queue and the order outbox. A job or outbox row is written in the same transaction as the change that caused it, so there is no dual-write problem.
+- **Postgres is the system of record for everything that must not be lost**: business data, the append-only event log, the ledger, the job queue and the order outbox. A job or outbox row is written in the same transaction as the change that caused it, so there is no dual-write problem. An insert trigger sends `NOTIFY`, so the worker wakes at once instead of waiting for its next poll; done jobs are pruned hourly.
 - **Celery is used where throughput matters, not for correctness.** Webhooks write the raw event and an outbox row in one transaction; a relay moves outbox rows to Celery on Redis and deletes them in the same transaction as the publish. A broker outage leaves the rows in place. Projection tasks are idempotent and take a per-order advisory lock.
 - **The API never touches file bytes.** Clients upload straight to storage with a presigned URL.
 - **The web app is a backend-for-frontend.** The Next.js server holds tokens in httpOnly cookies and calls the API server-side, so browser JavaScript never sees a token.
@@ -230,7 +229,8 @@ A redelivered webhook is a no-op. A corrected order is a new event: the ledger r
 | **Event log plus projection for orders** | Platforms deliver at least once and out of order. Raw events are append-only, orders are rebuilt from them, and dedup is by platform event id and sequence, not content, so A, then B, then A converges to A. | `backend/app/orders/`, `0019_order_outbox.py` |
 | **Outbox before the broker** | Enqueue is transactional with the state change; the relay deletes a row only in the transaction that published it. Broker down means rows wait, never vanish. | `backend/app/orders/tasks.py` |
 | **Live feed that scales out** | Each SSE connection subscribes to a per-restaurant Redis channel, so any API replica serves any client. Heartbeats, and `Last-Event-ID` resume from a backlog. | `backend/app/orders/stream.py` |
-| **Postgres as the job queue** | `SELECT ... FOR UPDATE SKIP LOCKED`, handler in a savepoint inside the claiming transaction. One fewer system, and enqueue is transactional. | `backend/app/jobs.py` |
+| **Postgres as the job queue** | `SELECT ... FOR UPDATE SKIP LOCKED`, handler in a savepoint inside the claiming transaction, `LISTEN/NOTIFY` to wake the worker. One fewer system, and enqueue is transactional. Load-tested with and without the trigger: it does not cost throughput. | `backend/app/jobs.py`, `docs/architecture.md` |
+| **Reports that stay fast at two years** | A `ledger_daily` rollup is written with each posting, stock reads only movements since the last count, and planner statistics are kept fresh during bulk imports (a stale plan made one ledger lookup over 100x slower under load). | `docs/architecture.md` |
 | **No double-booked shifts, guaranteed** | An exclusion constraint over a `tstzrange` makes overlapping shifts for one person impossible, even under concurrent edits. The UI explains it; the database enforces it. | `backend/migrations/versions/0008_scheduling.py` |
 | **Stock as signed deltas** | Append-only movements with client-generated UUIDv7 ids make offline writes idempotent and commutative. A count is converted to a delta server-side at the count's timestamp. | `backend/migrations/versions/0014_stock.py` |
 | **Recipe cycles blocked by a trigger** | A recursive CTE under a per-tenant advisory lock stops A to B to A on every write path, including two concurrent edits that would each pass alone. | `backend/migrations/versions/0003_recipe_cycle_guard.py` |
@@ -243,14 +243,17 @@ A redelivered webhook is a no-op. A corrected order is a new event: the ledger r
 
 ## Metrics
 
-Real measurements only. Anything not yet measured on real data says so.
+Measured on a laptop (Docker Desktop, Postgres 18), not production hardware. Method, raw numbers and what limits each one: [`docs/architecture.md`](docs/architecture.md).
 
 | Metric | Value |
 |---|---|
-| Backend tests | 138 test functions against a real Postgres and Redis (counted from the source, see CI for pass/fail) |
+| Ingestion correctness, 10,000 orders over 4 restaurants (~16.5k signed webhooks: 25% resent, 30% edited, out-of-order deliveries) | 0 lost, 0 doubled, 0 stale, 0 unbalanced ledger transactions, in every run |
+| Webhooks acknowledged, 64 concurrent senders, 4 API containers | 332 per second (median of 3), p50 204 ms, p99 479 ms |
+| Webhook to live event on the web (SSE) | p50 42 ms, p95 121 ms |
+| Read endpoints on two years of data (208k orders, 1.75M ledger entries) | every measured endpoint under 200 ms p95, one request at a time; stock list 2,264 to 17 ms p95 after the fix |
+| Throughput limit | Postgres WAL flush (11.5 ms per flush under load on this disk), measured with `pg_stat_io` |
+| Backend tests | 223 test functions against a real Postgres and Redis |
 | Receipt extraction accuracy, cost per receipt, latency | TBD, measure (harness is built; needs confirmed real receipts and an API key) |
-| Order ingestion throughput under load, duplicates dropped | TBD, measure |
-| API p95 latency | TBD, measure |
 | Time saved per week vs the owner's baseline | TBD, measure |
 
 ## Run it locally
@@ -368,11 +371,3 @@ Production secrets (never copy `infra/.env.example` to a server):
 | `REDIS_PASSWORD` | Redis carries the live order feed, the Celery broker and rate limits; Compose starts it with `--requirepass` and builds `REDIS_URL`/`CELERY_BROKER_URL` from it. Keep Redis on the private network. |
 | `CUSTOMER_HASH_KEY` | Required outside `DEV_MODE` (the API refuses to start without it). Long and random; never change it, or every customer looks new. |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Storage keys. SeaweedFS starts with them (`infra/seaweedfs/start.sh`) and then refuses every unsigned request; the API and worker use the same pair to sign presigned URLs. URL-safe characters only. The API refuses a secret containing "insecure" outside `DEV_MODE`. |
-
-## Status
-
-**Built:** the multi-tenant spine, auth with memberships and invites, job queue, receipt ingestion and review, eval harness, scheduling, closing checklists, stock and waste, order inbox with Celery projection and a live feed, delivery webhooks, the profitability ledger, push, rate limiting, structured logs and metrics, the web dashboard (light and dark, phone layout) and the Android app.
-
-**Next:** web pages for stock, checklists and integrations, customers and purchase orders, a public demo deployment, and first measured numbers from real receipts and a load test.
-
-**Deliberately out of scope:** loyalty, online ordering, kitchen display, marketing. Existing point-of-sale products already ship those; this project goes deep on a few hard problems instead.
