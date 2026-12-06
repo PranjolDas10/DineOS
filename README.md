@@ -249,7 +249,7 @@ Measured on a laptop (Docker Desktop, Postgres 18), not production hardware. Met
 |---|---|
 | Ingestion correctness, 10,000 orders over 4 restaurants (~16.5k signed webhooks: 25% resent, 30% edited, out-of-order deliveries) | 0 lost, 0 doubled, 0 stale, 0 unbalanced ledger transactions, in every run |
 | Webhooks acknowledged, 64 concurrent senders, 4 API containers | 332 per second (median of 3), p50 204 ms, p99 479 ms |
-| Webhook to live event on the web (SSE) | p50 42 ms, p95 121 ms |
+| Webhook to live event on the web (SSE), two-year dataset, 1 API container, one at a time | p50 42 ms, p95 121 ms |
 | Read endpoints on two years of data (208k orders, 1.75M ledger entries) | every measured endpoint under 200 ms p95, one request at a time; stock list 2,264 to 17 ms p95 after the fix |
 | Throughput limit | Postgres WAL flush (11.5 ms per flush under load on this disk), measured with `pg_stat_io` |
 | Backend tests | 223 test functions against a real Postgres and Redis |
